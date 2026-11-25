@@ -1,0 +1,74 @@
+import { Pane } from 'tweakpane';
+import type { Game } from '../game';
+import { T, exportTuning, importTuning, resetTuning, saveTuning } from '../tuning';
+
+const OPTIONS: Record<string, Record<string, unknown>> = {
+  'run.wordList': { 'english-200': 'english-200', 'english-500': 'english-500' },
+  'catchup.preset': { flash: 'flash', snap: 'snap', both: 'both', none: 'none' },
+};
+
+const RANGES: Record<string, { min: number; max: number; step?: number }> = {
+  'debug.autoplayPct': { min: 0.5, max: 2, step: 0.05 },
+  'debug.autoplayErr': { min: 0, max: 0.2, step: 0.005 },
+  'debug.fakeLead': { min: -4, max: 4, step: 0.05 },
+  'ghost.speedMult': { min: 0.5, max: 1.5, step: 0.01 },
+  'fire.cell': { min: 2, max: 12, step: 1 },
+  'text.wordsPerRow': { min: 5, max: 16, step: 1 },
+  'audio.master': { min: 0, max: 1, step: 0.01 },
+  'modifiers.injectRate': { min: 0, max: 1, step: 0.01 },
+  'modifiers.doubleRate': { min: 0, max: 1, step: 0.01 },
+};
+
+/** Live tuning panel bound to the T object. Toggle with the backtick key. */
+export function createPanel(game: Game) {
+  const el = document.getElementById('panel')!;
+  const pane = new Pane({ container: el, title: 'tuning  ( ` to toggle )' });
+
+  const live = pane.addFolder({ title: 'live', expanded: true });
+  live.addBinding(game.stats, 'fps', { readonly: true, view: 'graph', min: 0, max: 150 });
+  live.addBinding(game.stats, 'gapMs', { readonly: true, format: (v: number) => `${v > 0 ? 'behind' : 'ahead'} ${Math.abs(v / 1000).toFixed(2)}s` });
+  live.addBinding(game.stats, 'tension', { readonly: true, view: 'graph', min: -1, max: 1 });
+  live.addBinding(game.stats, 'ghostWpm', { readonly: true, format: (v: number) => v.toFixed(1) });
+  live.addBinding(game.stats, 'wpm', { readonly: true, format: (v: number) => v.toFixed(1) });
+  live.addBinding(game.stats, 'baseline', { readonly: true, format: (v: number) => v.toFixed(1) });
+
+  const actions = pane.addFolder({ title: 'actions', expanded: true });
+  actions.addButton({ title: 'save tuning (persists)' }).on('click', () => saveTuning());
+  actions.addButton({ title: 'reset tuning to defaults' }).on('click', () => {
+    resetTuning();
+    pane.refresh();
+  });
+  actions.addButton({ title: 'copy tuning JSON' }).on('click', () => navigator.clipboard?.writeText(exportTuning()));
+  actions.addButton({ title: 'paste tuning JSON' }).on('click', async () => {
+    try {
+      importTuning(await navigator.clipboard.readText());
+      pane.refresh();
+    } catch {}
+  });
+  actions.addButton({ title: 'reset profile (replays intro)' }).on('click', () => {
+    game.resetProfile();
+    game.run = null;
+    game.goto('title');
+  });
+  actions.addButton({ title: 'title screen' }).on('click', () => {
+    game.run = null;
+    game.goto('title');
+  });
+
+  for (const section of Object.keys(T) as (keyof typeof T)[]) {
+    const folder = pane.addFolder({ title: section, expanded: section === 'debug' });
+    const obj = T[section] as Record<string, unknown>;
+    for (const key of Object.keys(obj)) {
+      const path = `${section}.${key}`;
+      const opts: Record<string, unknown> = {};
+      if (OPTIONS[path]) opts.options = OPTIONS[path];
+      if (RANGES[path]) Object.assign(opts, RANGES[path]);
+      try {
+        folder.addBinding(obj, key, opts);
+      } catch {}
+    }
+  }
+
+  const toggle = () => el.classList.toggle('open');
+  return { pane, toggle };
+}
