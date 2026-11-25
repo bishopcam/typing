@@ -117,6 +117,34 @@ export class Synth {
     src.start(t, 0, 0.3);
   }
 
+  /** The leash snapping: a rubber-band twang plus a crack. */
+  snap() {
+    const ctx = this.ready();
+    if (!ctx || !this.noise) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(420, t);
+    o.frequency.exponentialRampToValueAtTime(70, t + 0.22);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    const g = ctx.createGain();
+    this.env(g, t, 0.22, 0.002, 0.25);
+    o.connect(lp).connect(g).connect(this.master!);
+    o.start(t);
+    o.stop(t + 0.3);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const g2 = ctx.createGain();
+    this.env(g2, t, 0.3, 0.001, 0.06);
+    src.connect(hp).connect(g2).connect(this.master!);
+    src.start(t, 0, 0.08);
+  }
+
   /** Little rising blip for menu letters landing. */
   blip(i: number) {
     this.tick(i * 2, 0.1);

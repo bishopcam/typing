@@ -4,12 +4,14 @@
  *
  * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
  */
-export const TUNING_VERSION = 1;
+export const TUNING_VERSION = 2;
 
 const defaults = {
   run: {
     seconds: 30,
     wordList: 'english-200' as 'english-200' | 'english-500',
+    /** Monkeytype freedom mode: backspace into any previous word, not just wrong ones. */
+    freedom: false,
   },
   text: {
     fontSize: 32,
@@ -17,9 +19,10 @@ const defaults = {
     rowHeight: 1.6, // × fontSize
     scrollMs: 90,
     popInMs: 160,
+    // Typed letters fade by time since they were typed, timed so it lands ~2 -> ~5 words back at your pace.
     fadeStartWords: 2,
     fadeEndWords: 5,
-    fadeEaseMs: 350,
+    typoTiltDeg: 14, // a mistyped letter tilts until you delete it
     caretSmoothMs: 45,
     caretWidth: 2.5,
     colBg: '#000000',
@@ -40,7 +43,7 @@ const defaults = {
     weighted: false,
     colBox: '#6e6e6e',
     boxAlpha: 0.9,
-    aheadDimAlpha: 0.25,
+    aheadDimAlpha: 0.55, // ghost stays visible when it's behind you
     smoothMs: 30,
   },
   profile: {
@@ -71,13 +74,25 @@ const defaults = {
     colDebt: '#ff3b30',
   },
   catchup: {
-    preset: 'flash' as 'flash' | 'snap' | 'both' | 'none',
+    preset: 'flash' as 'flash' | 'none',
     flashMs: 420,
     ringBase: 30,
     ringPerSec: 45,
     colFlash: '#5dff8a',
-    snapMs: 220,
-    snapDist: 2.2, // × fontSize
+  },
+  /**
+   * The leash: fall too far behind and the band between you and the ghost goes taut, then snaps and the
+   * round ends early.
+   */
+  leash: {
+    enabled: true,
+    limitSec: 4,
+    strainFrom: 0.45, // fraction of the limit where the strain starts showing
+    jitter: 2.5, // px of shake on the debt letters at full strain
+    tetherAlpha: 0.85,
+    dimOthers: 0.6, // how much everything outside the band dims at full strain
+    snapMs: 750, // snap animation before the round ends
+    colTether: '#ff3b30',
   },
   fire: {
     enabled: true,
@@ -88,9 +103,14 @@ const defaults = {
     coolMax: 0.05, // cooling at full lead (tall flames)
     wordsMin: 1,
     wordsMax: 3,
-    transform: 1, // how much the crisp letter is replaced by fire blocks (1 = fully)
-    coreHeat: 0.75,
-    coreHeatMax: 1,
+    transform: 0, // how much the crisp letter is replaced by fire blocks (0 = letters stay readable)
+    letterTint: '#ffe9b8', // burning letters shift toward this light shade
+    halo: 0.7, // dark outline behind burning letters, for contrast
+    coreHeat: 0.55,
+    coreHeatMax: 0.85,
+    sharpAlpha: 0.55, // the chunky block layer
+    blur: 10, // the blurred copy that softens the flame tops
+    relightSec: 0.9, // after a typo puts the fire out, how long until it can burn again
     flickerOff: 0.12, // chance a seeded block blinks out each step
     drift: 0.35, // sideways wander
     embers: 40, // ember blocks per second at full lead
@@ -113,9 +133,14 @@ const defaults = {
   tally: {
     fontSize: 40,
     startDelayMs: 450,
-    launchMsSlow: 140,
-    launchMsFast: 35,
-    timeScaleMax: 1.6,
+    // Launches start slow enough to follow the first word, then accelerate so any run takes ~durationSec.
+    durationSec: 4.2,
+    firstGapMs: 620,
+    minGapMs: 14,
+    maxAccel: 0.97, // gap ratio between launches is at most this (always speeds up a little)
+    timeScaleStart: 0.7, // physics in slow motion for the first word
+    timeScaleEnd: 1.2,
+    timeScaleHot: 2.0, // end speed for a hot run
     gravity: 2.1, // × screen height per s²
     launchVx: 0.55, // × screen width per s
     launchVy: 1.25, // × screen height per s
@@ -124,10 +149,9 @@ const defaults = {
     restitution: 0.35,
     radius: 0.42, // × fontSize
     collide: true,
-    flareHeight: 0.14, // × screen height
-    flareWidth: 22,
-    flareMs: 260,
-    sparks: 7,
+    droplets: 12, // water-splash droplets per letter
+    splashSpeed: 440,
+    rippleMs: 320,
     splashMaxScale: 2.5,
     countOnExit: false,
     skipSpeed: 4,
@@ -155,7 +179,7 @@ const defaults = {
   },
   menu: {
     flightMs: 520,
-    stagger: 45,
+    stagger: 10, // tiny lag between letters so the word flies as one piece but with a little give
   },
   modifiers: {
     injectRate: 0,

@@ -35,8 +35,8 @@ const easeOutBack = (t: number) => {
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 /**
- * Typed UI: no buttons. Type an item's name at the bottom and press space or enter — the letters launch
- * up, hit the item, and fill it in. Then it activates. Typos fall away.
+ * Typed UI: no buttons. Type an item's name at the bottom and press space or enter — the whole word flies
+ * up as one piece, slams into the item, and fills it in. Then it activates. Typos fall away.
  */
 export class TypedMenu {
   readonly root = new Container();
@@ -123,7 +123,7 @@ export class TypedMenu {
       [...buf].forEach((ch, ci) => {
         this.flyers.push({
           ch, x0: this.inputX(ci, buf.length), y0: this.inputY, x1: this.itemX(idx, ci), y1: this.itemY,
-          t: -ci * stagger, spin: (Math.random() - 0.5) * 10, landed: false, hit: true, vx: 0, vy: 0, x: 0, y: 0,
+          t: -ci * stagger, spin: 0, landed: false, hit: true, vx: 0, vy: 0, x: 0, y: 0,
         });
       });
     } else {
@@ -186,7 +186,10 @@ export class TypedMenu {
           const ci = this.flyers.filter((q) => q.hit).indexOf(fl);
           this.filled[this.selected] = Math.max(this.filled[this.selected], ci + 1);
           this.pops[this.selected][ci] = 1;
-          this.synth?.blip(ci);
+          if (ci === 0) {
+            this.synth?.blip(4);
+            this.synth?.thump(0.12);
+          }
           for (let s = 0; s < 6; s++) {
             this.sparks.spawn({
               x: fl.x1, y: fl.y1, vx: (Math.random() - 0.5) * 260, vy: -60 - Math.random() * 200, life: 0.35,
@@ -195,11 +198,11 @@ export class TypedMenu {
           }
         }
         if (fl.landed) continue;
-        // up past the slot, then settle into it
+        // the word flies as one piece: up past the slot, then settles into it, swelling mid-flight
         const x = fl.x0 + (fl.x1 - fl.x0) * easeInOut(k);
         const y = fl.y0 + (fl.y1 - fl.y0) * easeOutBack(k);
         const sp = this.pool.get(fl.ch, x, y, f, colLit, 1);
-        sp.rotation = fl.spin * (1 - k) * (1 - k);
+        sp.scale.set(sp.scale.x * (1 + 0.28 * Math.sin(Math.PI * clamp(k, 0, 1))));
       } else {
         fl.vy += 900 * dt;
         fl.x += fl.vx * dt;

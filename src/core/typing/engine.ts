@@ -26,6 +26,8 @@ export interface WordRec {
   gapAtSubmit: number | null;
   /** Offset of this word's first char in the target stream (words joined by single spaces). */
   offset: number;
+  /** When each currently typed char was typed (parallel to `typed`). Drives the time-based fade. */
+  charT: number[];
 }
 
 export interface RunLog {
@@ -43,13 +45,20 @@ export interface EngineOptions {
   wordLimit?: number;
   /** Max extra letters past the end of a word. */
   maxExtra: number;
+  /**
+   * Monkeytype "freedom mode": backspace into any previous word. Off (monkeytype default) = you can only
+   * go back into a previous word that was typed wrong.
+   */
+  freedom?: boolean;
 }
 
 export type InputResult =
   | { kind: 'char'; word: WordRec; correct: boolean; started: boolean }
   | { kind: 'submit'; word: WordRec }
   | { kind: 'back'; word: WordRec }
-  | { kind: 'backword'; word: WordRec };
+  | { kind: 'backword'; word: WordRec }
+  /** Backspaced out of an empty word into the previous one. */
+  | { kind: 'backprev'; word: WordRec };
 
 /**
  * Pure typing state machine. Knows nothing about rendering or the ghost.
@@ -60,6 +69,11 @@ export class TypingEngine {
   wi = 0;
   startedAt: number | null = null;
   finishedAt: number | null = null;
+  /** Run-level keystroke counts (kept separately so going back into a word doesn't lose them). */
+  keysTotal = 0;
+  keysCorrect = 0;
+  /** Extra veto for going back, e.g. "the previous word is still on screen". Set by the owner. */
+  canGoBack: (prev: WordRec) => boolean = () => true;
   private streamLen = 0;
 
   constructor(
@@ -85,6 +99,7 @@ export class TypingEngine {
         submitted: false,
         gapAtSubmit: null,
         offset: this.streamLen,
+        charT: [],
       });
       this.streamLen += target.length + 1;
     }
@@ -161,6 +176,9 @@ export class TypingEngine {
         const pos = w.typed.length;
         const correct = pos < w.target.length && w.target[pos] === ch;
         w.typed += ch;
+        w.charT.push(t);
+        this.keysTotal++;
+        if (correct) this.keysCorrect++;
         if (!correct) w.hadError = true;
         w.keys.push({ t, kind, ch, correct });
         return { kind: 'char', word: w, correct, started };
@@ -177,18 +195,50 @@ export class TypingEngine {
         return { kind: 'submit', word: w };
       }
       case 'back': {
-        if (w.typed.length === 0) return null;
+        if (w.typed.length === 0) return this.goBack(t, false);
         w.typed = w.typed.slice(0, -1);
+        w.charT.pop();
         w.keys.push({ t, kind });
         return { kind: 'back', word: w };
       }
       case 'backword': {
-        if (w.typed.length === 0) return null;
+        if (w.typed.length === 0) return this.goBack(t, true);
         w.typed = '';
+        w.charT = [];
         w.keys.push({ t, kind });
         return { kind: 'backword', word: w };
       }
     }
+  }
+
+  /**
+   * Backspace on an empty word, mirroring monkeytype: step back into the previous word with its full input
+   * restored (the backspace only removes the space). Word-delete also clears that word. Only allowed into a
+   * word that was typed wrong, unless freedom mode is on. One word per press, repeatable.
+   */
+  private goBack(t: number, clear: boolean): InputResult | null {
+    if (this.wi === 0 || this.startedAt === null) return null;
+    const prev = this.words[this.wi - 1];
+    if (prev.typed === prev.target && !this.opts.freedom) return null;
+    if (!this.canGoBack(prev)) return null;
+    const left = this.current;
+    left.typed = '';
+    left.charT = [];
+    this.wi--;
+    prev.submitted = false;
+    prev.endT = null;
+    prev.gapAtSubmit = null;
+    if (clear) {
+      prev.typed = '';
+      prev.charT = [];
+    }
+    prev.keys.push({ t, kind: clear ? 'backword' : 'back' });
+    return { kind: 'backprev', word: prev };
+  }
+
+  /** End the run early (the leash snapped). */
+  finish(t: number) {
+    if (this.finishedAt === null) this.finishedAt = this.startedAt === null ? t : Math.max(this.startedAt, t);
   }
 
   /** Advance the clock. Returns true on the frame the timer runs out. */
@@ -205,18 +255,10 @@ export class TypingEngine {
   stats(now: number) {
     let correctChars = 0;
     let rawChars = 0;
-    let keysTotal = 0;
-    let keysCorrect = 0;
     let submitted = 0;
     let perfect = 0;
     for (let i = 0; i <= this.wi && i < this.words.length; i++) {
       const w = this.words[i];
-      for (const k of w.keys) {
-        if (k.kind === 'char') {
-          keysTotal++;
-          if (k.correct) keysCorrect++;
-        }
-      }
       if (w.submitted) {
         submitted++;
         rawChars += w.typed.length + 1;
@@ -231,7 +273,7 @@ export class TypingEngine {
     return {
       wpm: correctChars / 5 / minutes,
       rawWpm: rawChars / 5 / minutes,
-      acc: keysTotal ? keysCorrect / keysTotal : 1,
+      acc: this.keysTotal ? this.keysCorrect / this.keysTotal : 1,
       perfectRate: submitted ? perfect / submitted : 0,
       submitted,
     };

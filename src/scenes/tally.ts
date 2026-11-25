@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { clamp, lerp } from '../core/rng';
 import type { RunOutcome } from '../core/level/level';
 import type { ScoreBreakdown, WordScore } from '../core/scoring/rules';
+import { launchSchedule } from '../core/scoring/schedule';
 import type { RunLog } from '../core/typing/engine';
 import type { Game, KeyInput, Scene } from '../game';
 import { GlyphPool, GlyphText, hsl, mixColor } from '../render/glyphs';
@@ -14,6 +15,8 @@ import { T, hex } from '../tuning';
 export interface TallyArgs {
   log: RunLog;
   breakdown: ScoreBreakdown;
+  /** The leash snapped and the round ended early. */
+  snapped?: boolean;
 }
 
 type Phase = 'launch' | 'merge' | 'progress' | 'menu';
@@ -43,7 +46,8 @@ export class TallyScene implements Scene {
   private breakdown!: ScoreBreakdown;
   private next = 0;
   private clock = 0;
-  private nextLaunch = 0;
+  private launchAt: number[] = [];
+  private snapped = false;
   private lastLaunch = 0;
   private heatS = 0;
   private speed = 1;
@@ -79,7 +83,11 @@ export class TallyScene implements Scene {
     this.words = a.breakdown.words;
     this.next = 0;
     this.clock = 0;
-    this.nextLaunch = T.tally.startDelayMs / 1000;
+    this.snapped = !!a.snapped;
+    const t = T.tally;
+    this.launchAt = launchSchedule(this.words.length, t.firstGapMs / 1000, t.durationSec, t.minGapMs / 1000, t.maxAccel).map(
+      (x) => x + t.startDelayMs / 1000,
+    );
     this.lastLaunch = 0;
     this.heatS = 0;
     this.speed = 1;
@@ -194,7 +202,10 @@ export class TallyScene implements Scene {
     const t = T.tally;
     const dt = Math.min(dtMs, 50) / 1000;
     this.time += dt;
-    const ts = lerp(1, t.timeScaleMax, this.heatS) * (this.phase === 'launch' ? this.speed : 1);
+    // slow motion for the first word, speeding up through the tally (more so for hot runs)
+    const progress = this.words.length ? this.next / this.words.length : 1;
+    const endScale = lerp(t.timeScaleEnd, t.timeScaleHot, this.heatS);
+    const ts = lerp(t.timeScaleStart, endScale, Math.pow(progress, 1.3)) * (this.phase === 'launch' ? this.speed : 1);
     const sdt = dt * ts;
     this.clock += sdt;
 
@@ -216,11 +227,10 @@ export class TallyScene implements Scene {
 
     // launch words
     if (this.phase === 'launch') {
-      while (this.next < this.words.length && this.clock >= this.nextLaunch) {
+      while (this.next < this.words.length && this.clock >= this.launchAt[this.next]) {
         const w = this.words[this.next++];
         this.launch(w);
         this.lastLaunch = this.clock;
-        this.nextLaunch += lerp(t.launchMsSlow, t.launchMsFast, this.heatS) / 1000;
       }
       const allOut = this.next >= this.words.length;
       if (allOut && (this.physics.bodies.length === 0 || this.clock - this.lastLaunch > 2.5)) {
@@ -277,6 +287,7 @@ export class TallyScene implements Scene {
     this.total.update(dt, fire, this.time);
     if (this.total.heat > T.counter.burnFrom) fire.intensity = Math.max(fire.intensity, this.total.heat);
 
+    this.menu.root.visible = this.phase === 'menu';
     if (this.phase === 'menu') {
       this.menu.cx = W / 2;
       this.menu.itemY = H * 0.66;
@@ -325,7 +336,7 @@ export class TallyScene implements Scene {
     const by = H * 0.43;
     const cleared = shown >= target;
     this.levelText.position.set(W / 2, by - fs * 2.6);
-    this.levelText.set(`level ${run.level} · run ${run.attempt} of ${run.attempts}`, fs, hex('#5a5a5a'), 0.5);
+    this.levelText.set(`${this.snapped ? 'snapped · ' : ''}level ${run.level} · run ${run.attempt} of ${run.attempts}`, fs, this.snapped ? hex('#8a3a36') : hex('#5a5a5a'), 0.5);
     this.targetText.position.set(W / 2, by - fs * 1.2);
     this.targetText.set(`${Math.round(shown)} / ${target}`, fs * 1.1, cleared ? 0xffd25a : hex(T.text.colTyped), 0.5);
     this.bar.clear();

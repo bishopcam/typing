@@ -1,4 +1,4 @@
-import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js';
+import { BlurFilter, BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { T } from '../../tuning';
 import type { GlyphAtlas } from '../glyphs';
 import { BlockParticles } from './particles';
@@ -46,12 +46,16 @@ export function fireColor(heat: number): number {
  * Block fire. A low-resolution heat grid (one cell = one visible block) runs the classic cellular fire:
  * heat rises one cell per step, cools randomly, wanders sideways. Anything can feed it by seeding
  * glyph-shaped heat (letters you just typed, counter digits); it's drawn with nearest-neighbor scaling
- * so it stays chunky — "render detailed, display crushed".
+ * so it stays chunky — "render detailed, display crushed". It sits *behind* the text so letters stay
+ * readable; a heavily blurred copy softens the flame tops so the burn still reads at a glance.
  */
 export class PixelFire {
   readonly root = new Container();
   readonly embers = new BlockParticles(800);
+  private readonly blurLayer = new Container();
+  private readonly blurFilter = new BlurFilter({ strength: 10, quality: 3 });
   private sprite: Sprite | null = null;
+  private blurSprite: Sprite | null = null;
   private source: BufferImageSource | null = null;
   private W = 0;
   private H = 0;
@@ -73,7 +77,9 @@ export class PixelFire {
   intensity = 0;
 
   constructor() {
-    this.root.addChild(this.embers.root);
+    this.blurLayer.filters = [this.blurFilter];
+    this.blurLayer.blendMode = 'add';
+    this.root.addChild(this.blurLayer, this.embers.root);
   }
 
   private rand() {
@@ -101,6 +107,7 @@ export class PixelFire {
     this.maxX = this.maxY = 0;
     if (this.sprite) {
       this.sprite.destroy();
+      this.blurSprite?.destroy();
       this.source?.destroy();
     }
     this.source = new BufferImageSource({
@@ -111,10 +118,48 @@ export class PixelFire {
       scaleMode: 'nearest',
       alphaMode: 'premultiplied-alpha',
     });
-    this.sprite = new Sprite(new Texture({ source: this.source }));
+    const tex = new Texture({ source: this.source });
+    this.sprite = new Sprite(tex);
     this.sprite.scale.set(cell);
     this.sprite.blendMode = 'add';
-    this.root.addChildAt(this.sprite, 0);
+    this.root.addChildAt(this.sprite, 1);
+    this.blurSprite = new Sprite(tex);
+    this.blurSprite.scale.set(cell);
+    this.blurLayer.addChild(this.blurSprite);
+  }
+
+  /** A typo puts the fire out: live flames turn to rising steam and the heat is cleared. */
+  douse() {
+    if (this.maxX < this.minX || this.maxY < this.minY) return;
+    const { W } = this;
+    const c = this.cell;
+    let budget = 140;
+    for (let y = this.minY; y <= this.maxY && budget > 0; y++) {
+      for (let x = this.minX; x <= this.maxX && budget > 0; x++) {
+        const h = this.heat[y * W + x];
+        if (h < 0.18 || this.rand() > 0.35) continue;
+        budget--;
+        this.embers.spawn({
+          x: (x + 0.5) * c,
+          y: (y + 0.5) * c,
+          vx: (this.rand() - 0.5) * 30,
+          vy: -(35 + this.rand() * 70),
+          life: 0.5 + this.rand() * 0.7,
+          size: this.rand() < 0.3 ? c * 2 : c,
+          color: 0x8a8a8a,
+          colorEnd: 0x1a1a1a,
+          drag: 1.2,
+          snap: c,
+        });
+      }
+    }
+    for (let y = this.minY; y <= this.maxY; y++) for (let x = this.minX; x <= this.maxX; x++) this.heat[y * W + x] = 0;
+    this.seeded.forEach((i) => (this.seed[i] = 0));
+    this.seeded.length = 0;
+    this.dirty = { x0: this.minX, x1: this.maxX, y0: this.minY, y1: this.maxY };
+    this.minX = this.minY = 1;
+    this.maxX = this.maxY = 0;
+    this.upload();
   }
 
   /** Seed glyph-shaped heat centered at (cx, cy). Call every frame while it should burn. */
@@ -149,6 +194,7 @@ export class PixelFire {
       this.seeded.forEach((i) => (this.seed[i] = 0));
       this.seeded.length = 0;
       if (this.sprite) this.sprite.visible = false;
+      this.blurLayer.visible = false;
       return;
     }
     const stepMs = 1000 / Math.max(10, T.fire.stepHz);
@@ -279,7 +325,16 @@ export class PixelFire {
       this.source.update();
     }
     this.dirty = { x0: this.minX, x1: this.maxX, y0: this.minY, y1: this.maxY };
-    this.sprite.visible = this.maxX >= this.minX;
+    const on = this.maxX >= this.minX;
+    this.sprite.visible = on;
+    this.sprite.alpha = T.fire.sharpAlpha;
+    this.blurLayer.visible = on && T.fire.blur > 0;
+    if (on) {
+      const c = this.cell;
+      const pad = T.fire.blur * 4 + c * 2;
+      this.blurFilter.strength = T.fire.blur;
+      this.blurLayer.filterArea = new Rectangle(this.minX * c - pad, this.minY * c - pad, (this.maxX - this.minX + 1) * c + pad * 2, (this.maxY - this.minY + 1) * c + pad * 2);
+    }
   }
 
   clear() {

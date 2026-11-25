@@ -54,7 +54,8 @@ export class Game {
     readonly bold: GlyphAtlas,
   ) {
     this.profile = SkillProfile.fromJSON(loadJSON('profile'));
-    app.stage.addChild(this.sceneLayer, this.fire.root);
+    // fire burns behind the text so letters stay readable
+    app.stage.addChild(this.fire.root, this.sceneLayer);
   }
 
   get W() {

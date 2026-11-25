@@ -1,53 +1,199 @@
-import { BlurFilter, Container } from 'pixi.js';
+import { BlurFilter, Container, Graphics } from 'pixi.js';
+import { clamp } from '../../core/rng';
 import { T, hex } from '../../tuning';
 import { GlyphPool, mixColor, type GlyphAtlas } from '../glyphs';
-import type { GlyphState } from '../typingView';
+import type { GlyphState, TypingView } from '../typingView';
 
 /**
- * Falling behind: the "debt zone" is the text between your caret and the ghost — characters the ghost
- * has already passed. It tints red and gets a soft red blur; when it gets serious, faded copies of each
- * debt letter stretch back toward your caret, like the text is being dragged back to you.
+ * Falling behind. The "debt zone" is the text between your caret and the ghost — characters the ghost
+ * has already passed. It tints red with a soft blur; faded copies stretch back toward your caret like a
+ * rubber band. Near the leash limit the band goes taut: the debt letters shake, everything else dims,
+ * a thin red tether between you and the ghost vibrates. Past the limit it snaps (LeashSnap) and the
+ * round ends early.
  */
 export class BehindFx {
   readonly root = new Container();
+  private readonly glow = new Container();
   private readonly pool: GlyphPool;
   private readonly blur = new BlurFilter({ strength: 4, quality: 2 });
+  private readonly tether = new Graphics();
+  private time = 0;
 
   constructor(private readonly atlas: GlyphAtlas) {
     this.pool = new GlyphPool(atlas);
-    this.root.addChild(this.pool.root);
-    this.root.filters = [this.blur];
+    this.glow.addChild(this.pool.root);
+    this.glow.filters = [this.blur];
+    this.root.addChild(this.glow, this.tether);
   }
 
-  /** Edits glyph colors in the debt zone and draws glow/smear copies. Returns debt-zone glyphs. */
-  apply(glyphs: GlyphState[], playerStream: number, ghostPos: number | null, behind: number, fontSize: number): GlyphState[] {
+  /** Edits glyphs in place and draws glow/smear/tether. Returns the debt-zone glyphs. */
+  apply(view: TypingView, playerStream: number, ghostPos: number | null, behind: number, strain: number, dtMs: number): GlyphState[] {
+    this.time += dtMs / 1000;
     const b = T.behind;
+    const L = T.leash;
+    const f = view.fontSize;
     const debt: GlyphState[] = [];
+    const red = hex(b.colDebt);
     this.pool.begin();
-    if (ghostPos !== null && behind > 0.002 && ghostPos > playerStream) {
-      const col = hex(b.colDebt);
+    this.tether.clear();
+    if (ghostPos !== null && (behind > 0.002 || strain > 0) && ghostPos > playerStream) {
       const span = Math.max(1, ghostPos - playerStream);
-      const smear = behind > b.smearFrom ? (behind - b.smearFrom) / (1 - b.smearFrom) : 0;
-      for (const g of glyphs) {
-        if (g.stream < playerStream || g.stream >= ghostPos || g.typed) continue;
-        debt.push(g);
-        // oldest debt (nearest your caret) is reddest
-        const age = 1 - (g.stream - playerStream) / span;
-        const k = behind * (0.45 + 0.55 * age);
-        g.color = mixColor(g.color, col, k * b.tint);
-        if (b.glow > 0) {
-          this.pool.get(g.ch, g.x, g.y, fontSize * 1.08, col, g.alpha * b.glow * k);
+      const smearBase = behind > b.smearFrom ? (behind - b.smearFrom) / (1 - b.smearFrom) : 0;
+      const smear = Math.max(smearBase, strain);
+      const shake = L.jitter * strain * strain;
+      for (const g of view.glyphs) {
+        if (g.stream < playerStream || g.stream >= ghostPos || g.typed) {
+          if (strain > 0) g.alpha *= 1 - L.dimOthers * strain;
+          continue;
         }
+        debt.push(g);
+        const age = 1 - (g.stream - playerStream) / span; // oldest debt (nearest your caret) is reddest
+        const k = Math.max(behind * (0.45 + 0.55 * age), strain);
+        g.color = mixColor(g.color, red, k * b.tint);
+        if (shake > 0) {
+          g.x += (Math.random() - 0.5) * 2 * shake;
+          g.y += (Math.random() - 0.5) * 2 * shake;
+        }
+        if (b.glow > 0) this.pool.get(g.ch, g.x, g.y, f * 1.08, red, g.alpha * b.glow * k);
         for (let j = 1; j <= b.smearCopies && smear > 0; j++) {
           const t = j / b.smearCopies;
-          const s = this.pool.get(g.ch, g.x - smear * b.smearDist * fontSize * t, g.y, fontSize, col, g.alpha * b.smearAlpha * smear * (1 - t * 0.7));
-          s.scale.x *= 1 + 0.35 * smear * t;
+          const s = this.pool.get(g.ch, g.x - smear * b.smearDist * f * t * (1 + strain), g.y, f, red, g.alpha * b.smearAlpha * smear * (1 - t * 0.7));
+          s.scale.x *= 1 + 0.35 * smear * t + 0.5 * strain * t;
         }
       }
+      if (strain > 0.01 && view.ghostVisible) this.drawTether(view, strain);
+      view.ghostTint = mixColor(hex(T.ghost.colBox), red, strain);
+      view.ghostOffsetX = (Math.random() - 0.5) * 2 * shake;
+      view.timerTint = mixColor(hex(T.text.colTimer), red, strain);
+    } else {
+      view.ghostOffsetX = 0;
+      view.timerTint = null;
     }
     this.pool.end();
-    this.root.visible = debt.length > 0;
-    this.blur.strength = 1 + b.blur * behind;
+    this.glow.visible = debt.length > 0;
+    this.blur.strength = 1 + b.blur * Math.max(behind, strain);
     return debt;
+  }
+
+  private drawTether(view: TypingView, strain: number) {
+    const L = T.leash;
+    const f = view.fontSize;
+    const yo = f * 0.66;
+    const width = 2.4 - 1.6 * strain; // thins as it stretches
+    const amp = (1 + 2.5 * strain) * (0.5 + 0.5 * Math.sin(this.time * 9));
+    const col = hex(L.colTether);
+    const alpha = L.tetherAlpha * clamp(strain * 1.5, 0, 1);
+    const seg = (x1: number, x2: number, y: number) => {
+      const n = Math.max(2, Math.round(Math.abs(x2 - x1) / 6));
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const x = x1 + (x2 - x1) * t;
+        const yy = y + yo + Math.sin(t * Math.PI) * Math.sin(this.time * 55 + t * 9) * amp;
+        if (i === 0) this.tether.moveTo(x, yy);
+        else this.tether.lineTo(x, yy);
+      }
+      this.tether.stroke({ width, color: col, alpha });
+    };
+    const cx = view.caretX;
+    const cy = view.caretY;
+    const gx = view.ghostX;
+    const gy = view.ghostY;
+    if (Math.abs(cy - gy) < view.rowH * 0.5) seg(cx, gx, cy);
+    else {
+      seg(cx, view.x0 + view.cols * view.adv, cy);
+      seg(view.x0, gx, gy);
+    }
+  }
+}
+
+interface Flung {
+  ch: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  va: number;
+}
+
+/** The band snaps: the debt letters whip back at you and fall away, the tether recoils, the screen jolts. */
+export class LeashSnap {
+  readonly root = new Container();
+  private readonly pool: GlyphPool;
+  private readonly g = new Graphics();
+  private flung: Flung[] = [];
+  private t = 0;
+  active = false;
+  private cx = 0;
+  private cy = 0;
+  private gx = 0;
+  private gy = 0;
+  private fontSize = 32;
+  shakeX = 0;
+  shakeY = 0;
+
+  constructor(atlas: GlyphAtlas) {
+    this.pool = new GlyphPool(atlas);
+    this.root.addChild(this.g, this.pool.root);
+  }
+
+  start(view: TypingView, debt: GlyphState[]) {
+    this.active = true;
+    this.t = 0;
+    this.cx = view.caretX;
+    this.cy = view.caretY;
+    this.gx = view.ghostX;
+    this.gy = view.ghostY;
+    this.fontSize = view.fontSize;
+    this.flung = debt.map((d) => ({
+      ch: d.ch,
+      x: d.x,
+      y: d.y,
+      vx: -(250 + Math.random() * 550),
+      vy: -(120 + Math.random() * 320),
+      rot: 0,
+      va: (Math.random() - 0.5) * 18,
+    }));
+  }
+
+  /** Returns 0..1 progress. */
+  update(dtMs: number): number {
+    const dt = dtMs / 1000;
+    this.t += dtMs;
+    const k = clamp(this.t / Math.max(1, T.leash.snapMs), 0, 1);
+    const red = hex(T.leash.colTether);
+    this.pool.begin();
+    for (const p of this.flung) {
+      p.vy += 1600 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.va * dt;
+      const s = this.pool.get(p.ch, p.x, p.y, this.fontSize, mixColor(red, 0x401010, k), 1 - k);
+      s.rotation = p.rot;
+    }
+    this.pool.end();
+    // tether halves recoil toward each end
+    this.g.clear();
+    const r = Math.min(1, k * 4);
+    const mid = (this.cx + this.gx) / 2;
+    const yo = this.fontSize * 0.66;
+    if (r < 1) {
+      this.g.moveTo(this.cx, this.cy + yo).lineTo(mid + (this.cx - mid) * r, this.cy + yo + 6 * r).stroke({ width: 2, color: red, alpha: 1 - r });
+      this.g.moveTo(this.gx, this.gy + yo).lineTo(mid + (this.gx - mid) * r, this.gy + yo - 6 * r).stroke({ width: 2, color: red, alpha: 1 - r });
+    }
+    const jolt = (1 - k) * (1 - k) * 10;
+    this.shakeX = (Math.random() - 0.5) * 2 * jolt;
+    this.shakeY = (Math.random() - 0.5) * 2 * jolt;
+    if (k >= 1) this.active = false;
+    return k;
+  }
+
+  clear() {
+    this.active = false;
+    this.flung = [];
+    this.pool.begin();
+    this.pool.end();
+    this.g.clear();
+    this.shakeX = this.shakeY = 0;
   }
 }

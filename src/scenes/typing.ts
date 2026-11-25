@@ -7,10 +7,11 @@ import { BotTypist } from '../core/sim/bot';
 import { TypingEngine, type KeyKind as EngineKey } from '../core/typing/engine';
 import { SequenceSource, type WordSource } from '../core/words/source';
 import type { Game, KeyInput, Scene } from '../game';
-import { BehindFx } from '../render/fx/behind';
-import { FlashEffect, SnapEffect, type CatchUpInfo } from '../render/fx/catchup';
+import { BehindFx, LeashSnap } from '../render/fx/behind';
+import { FlashEffect, type CatchUpInfo } from '../render/fx/catchup';
 import { fireColor } from '../render/fx/pixelFire';
 import { mixColor } from '../render/glyphs';
+import type { GlyphState } from '../render/typingView';
 import { TypingView } from '../render/typingView';
 import { T, hex } from '../tuning';
 
@@ -20,13 +21,13 @@ export interface TypingArgs {
 
 const INTRO_WORDS = 24;
 
-/** The 30-second run: typing, the ghost, falling behind, catching up, burning ahead. Also the first-launch intro. */
+/** The 30-second run: typing, the ghost, falling behind (and the leash), catching up, burning ahead. Also the first-launch intro. */
 export class TypingScene implements Scene {
   readonly root = new Container();
   private readonly view: TypingView;
   private readonly behind: BehindFx;
   private readonly flash = new FlashEffect();
-  private readonly snap: SnapEffect;
+  private readonly snap: LeashSnap;
   private mode: 'run' | 'intro' = 'run';
   private eng!: TypingEngine;
   private source!: WordSource;
@@ -36,15 +37,22 @@ export class TypingScene implements Scene {
   private botPending: { kind: EngineKey; ch?: string; at: number } | null = null;
   private lastKeyT = 0;
   private debtTyped = new Set<number>();
-  /** wi*64+ci -> how consumed by fire this letter is (decays back when the fire stops). */
+  private lastDebt: GlyphState[] = [];
+  /** Stream indices of the letters flung away by the snap (hidden from the text). */
+  private snappedStreams = new Set<number>();
+  /** wi*64+ci -> how hot this letter is (decays back when the fire stops). */
   private burnt = new Map<number, number>();
+  /** 1 right after a typo puts the fire out; relights as it falls back to 0. */
+  private fireOut = 0;
+  private snapping = false;
+  private snapped = false;
   private done = false;
 
   constructor(private readonly game: Game) {
     this.view = new TypingView(game.glyphs);
     this.behind = new BehindFx(game.glyphs);
-    this.snap = new SnapEffect(game.glyphs);
-    this.root.addChild(this.behind.root, this.view.root, this.snap.root, this.flash.root);
+    this.snap = new LeashSnap(game.glyphs);
+    this.root.addChild(this.behind.root, this.view.root, this.flash.root, this.snap.root);
   }
 
   enter(args?: unknown) {
@@ -58,27 +66,38 @@ export class TypingScene implements Scene {
       const list = this.game.baseList();
       const words = Array.from({ length: INTRO_WORDS }, () => rng.pick(list));
       this.source = new SequenceSource(words);
-      this.eng = new TypingEngine(this.source, rng, { seconds: 0, wordLimit: INTRO_WORDS, maxExtra: 8 });
+      this.eng = new TypingEngine(this.source, rng, { seconds: 0, wordLimit: INTRO_WORDS, maxExtra: 8, freedom: T.run.freedom });
       this.timeline = null;
     } else {
       this.source = this.game.makeSource();
-      this.eng = new TypingEngine(this.source, rng, { seconds: T.run.seconds, maxExtra: 8 });
+      this.eng = new TypingEngine(this.source, rng, { seconds: T.run.seconds, maxExtra: 8, freedom: T.run.freedom });
       const wpm = this.game.ghostWpm();
       const model = T.ghost.weighted ? new WeightedPace(wpm, normalizedWeights(this.game.baseList())) : new ConstantPace(wpm);
       this.timeline = new PaceTimeline(model, this.eng.charAt);
       this.game.stats.ghostWpm = wpm;
     }
+    // like monkeytype: you can only step back into a word that's still on screen
+    this.eng.canGoBack = (prev) => (this.view.rowOfWord(prev.index) ?? -1) >= this.view.topRow;
     this.tension.reset();
     this.view.reset();
     this.debtTyped.clear();
+    this.lastDebt = [];
     this.burnt.clear();
+    this.fireOut = 0;
     this.bot = null;
     this.botPending = null;
+    this.snapping = false;
+    this.snapped = false;
     this.done = false;
+    this.snap.clear();
+    this.root.position.set(0, 0);
     this.game.fire.clear();
   }
 
-  exit() {}
+  exit() {
+    this.snap.clear();
+    this.root.position.set(0, 0);
+  }
 
   key(k: KeyInput) {
     if (k.kind === 'escape') {
@@ -86,6 +105,7 @@ export class TypingScene implements Scene {
       this.game.goto('title');
       return;
     }
+    if (this.snapping) return;
     if (k.kind === 'tab') {
       this.start();
       return;
@@ -95,7 +115,8 @@ export class TypingScene implements Scene {
   }
 
   private input(kind: EngineKey, ch: string | undefined, t: number) {
-    if (this.done) return;
+    if (this.done || this.snapping) return;
+    this.eng.opts.freedom = T.run.freedom;
     const res = this.eng.input(kind, ch, t);
     if (!res) return;
     this.lastKeyT = t;
@@ -103,6 +124,7 @@ export class TypingScene implements Scene {
       this.game.synth.key();
       const w = res.word;
       const ci = w.typed.length - 1;
+      if (!res.correct) this.douse();
       if (this.tension.debtActive && ci < w.target.length) {
         this.debtTyped.add(w.offset + ci);
         if (this.debtTyped.size > 120) this.debtTyped.delete(this.debtTyped.values().next().value!);
@@ -111,6 +133,14 @@ export class TypingScene implements Scene {
     if (res.kind === 'submit' && this.timeline) {
       res.word.gapAtSubmit = gapMs(this.timeline, this.eng.charIndex(), this.eng.elapsed(t));
     }
+  }
+
+  /** A typo puts the fire out. */
+  private douse() {
+    const wasBurning = this.fireOut < 0.5 && this.burnt.size > 0;
+    this.fireOut = 1;
+    if (wasBurning) this.game.fire.douse();
+    for (const [k, v] of this.burnt) this.burnt.set(k, Math.min(v, 0.35));
   }
 
   private driveBot(now: number) {
@@ -126,7 +156,7 @@ export class TypingScene implements Scene {
     }
     this.bot.p.wpm = wpm;
     this.bot.p.errRate = T.debug.autoplayErr;
-    for (let i = 0; i < 12 && !this.done; i++) {
+    for (let i = 0; i < 12 && !this.done && !this.snapping; i++) {
       if (!this.botPending) {
         const a = this.bot.nextAction(this.eng);
         const base = Math.max(this.lastKeyT, now - 250);
@@ -143,13 +173,13 @@ export class TypingScene implements Scene {
 
   update(dtMs: number, now: number) {
     const game = this.game;
-    this.driveBot(now);
+    if (!this.snapping) this.driveBot(now);
 
     this.eng.update(now);
-    if (!this.done && this.mode === 'run' && this.eng.finished) return this.finishRun(now);
+    if (!this.done && !this.snapping && this.mode === 'run' && this.eng.finished) return this.finishRun(now);
     if (!this.done && this.mode === 'intro' && this.eng.finished) return this.finishIntro(now);
 
-    // ghost + tension
+    // ghost + tension (the ghost freezes once the leash has snapped)
     let raw = 0;
     let ghostPos: number | null = null;
     if (this.timeline && T.ghost.enabled) {
@@ -158,20 +188,27 @@ export class TypingScene implements Scene {
       if (this.eng.started) raw = gapMs(this.timeline, this.eng.charIndex(), el);
     }
     if (T.debug.fakeLead !== 0) raw = -T.debug.fakeLead * 1000;
-    const ev = this.tension.update(dtMs, raw, now, T.tension);
+    const ev = this.snapping ? null : this.tension.update(dtMs, raw, now, T.tension);
     game.stats.gapMs = raw;
     game.stats.tension = this.tension.value;
     if (this.eng.started) game.stats.wpm = this.eng.stats(now).wpm;
+
+    // the leash: strain builds toward the limit, then it snaps
+    const L = T.leash;
+    const limit = Math.max(0.5, L.limitSec);
+    const behindSec = this.tension.smoothGapMs / 1000;
+    const strain = L.enabled && this.timeline && this.mode === 'run' ? clamp((behindSec / limit - L.strainFrom) / (1 - L.strainFrom), 0, 1) : 0;
 
     // layout
     const view = this.view;
     view.caretTint = 0xffffff;
     view.ghostTint = 0xffffff;
     view.ghostScaleX = 1;
-    view.build(this.eng, dtMs, game.W, game.H, this.source.avgLength);
+    const paceWpm = this.timeline ? this.timeline.model.wpm : T.profile.defaultWpm;
+    const secPerWord = (this.source.avgLength + 1) / ((Math.max(10, paceWpm) * 5) / 60);
+    view.build(this.eng, dtMs, game.W, game.H, this.source.avgLength, now, secPerWord);
 
     if (ev) {
-      const preset = T.catchup.preset;
       const info: CatchUpInfo = {
         magnitude: ev.magnitude,
         caretX: view.caretX,
@@ -182,19 +219,44 @@ export class TypingScene implements Scene {
         debtGlyphs: view.glyphs.filter((g) => this.debtTyped.has(g.stream)),
         fontSize: view.fontSize,
       };
-      if (preset === 'flash' || preset === 'both') this.flash.onCatchUp(info);
-      if (preset === 'snap' || preset === 'both') this.snap.onCatchUp(info);
+      if (T.catchup.preset === 'flash') this.flash.onCatchUp(info);
       this.debtTyped = new Set();
     }
 
     this.applyFire(dtMs);
-    this.behind.apply(view.glyphs, this.eng.charIndex(), ghostPos, this.tension.behind, view.fontSize);
-    this.flash.decorate(view, dtMs);
-    this.snap.decorate(view, dtMs);
+    if (!this.snapping) {
+      this.lastDebt = this.behind.apply(view, this.eng.charIndex(), ghostPos, this.tension.behind, strain, dtMs);
+      this.flash.decorate(view, dtMs);
+    }
 
-    // the ghost dims once it's behind you
+    // the ghost dims once it's behind you, but never disappears
     const lead = clamp(this.tension.leadSec / 0.4, 0, 1);
     view.ghostAlpha = 1 - (1 - T.ghost.aheadDimAlpha) * lead;
+
+    // snap!
+    if (!this.snapping && !this.done && strain > 0 && behindSec >= limit) {
+      this.snapping = true;
+      this.snapped = true;
+      this.eng.finish(now);
+      this.snap.start(view, this.lastDebt);
+      this.snappedStreams = new Set(this.lastDebt.map((g) => g.stream));
+      this.behind.root.visible = false;
+      game.synth.snap();
+    }
+    if (this.snapping) {
+      const k = this.snap.update(dtMs);
+      for (const g of view.glyphs) g.alpha *= this.snappedStreams.has(g.stream) ? 0 : 1 - k;
+      view.ghostAlpha *= 1 - k;
+      view.caretAlpha = 1 - k;
+      this.root.position.set(this.snap.shakeX, this.snap.shakeY);
+      if (k >= 1) {
+        this.root.position.set(0, 0);
+        return this.finishRun(now);
+      }
+    } else {
+      view.caretAlpha = 1;
+      this.behind.root.visible = true;
+    }
 
     let timer = '';
     if (this.mode === 'run') timer = String(Math.ceil(this.eng.remaining(now) / 1000));
@@ -208,21 +270,30 @@ export class TypingScene implements Scene {
     }
   }
 
-  /** Being far ahead: the letters you just typed turn into block fire. */
+  /**
+   * Being far ahead: the letters you just typed catch fire. They stay readable — a lighter, warmer shade
+   * with a dark outline — while block fire burns behind them and blurs out at the top. A typo puts it out.
+   */
   private applyFire(dtMs: number) {
     const f = T.fire;
     const view = this.view;
     const fire = this.game.fire;
+    // relight only once the current word has no live error
+    const cur = this.eng.current;
+    const liveError = !cur.target.startsWith(cur.typed);
+    if (!liveError) this.fireOut = Math.max(0, this.fireOut - dtMs / 1000 / Math.max(0.05, f.relightSec));
     const ahead = this.tension.ahead;
-    const level = f.enabled && this.timeline ? clamp((ahead - f.startAhead) / (1 - f.startAhead), 0, 1) : 0;
+    let level = f.enabled && this.timeline && !this.snapping ? clamp((ahead - f.startAhead) / (1 - f.startAhead), 0, 1) : 0;
+    level *= 1 - this.fireOut;
     const words = Math.round(lerp(f.wordsMin, f.wordsMax, level));
     const core = lerp(f.coreHeat, f.coreHeatMax, level);
     const decay = halfLifeK(dtMs, 450);
     if (level > 0) fire.intensity = Math.max(fire.intensity, level);
     const ember = fireColor(0.45);
+    const light = hex(f.letterTint);
 
     for (const g of view.glyphs) {
-      if (!g.typed) continue;
+      if (!g.typed || g.wrong) continue;
       const key = g.wi * 64 + g.ci;
       const rank = this.eng.wi - g.wi;
       let b = 0;
@@ -235,12 +306,13 @@ export class TypingScene implements Scene {
       }
       this.burnt.set(key, nb);
       if (b > 0) {
+        g.color = mixColor(g.color, light, nb);
+        g.halo = f.halo * nb;
         g.alpha *= 1 - nb * f.transform;
         fire.seedGlyph(this.game.glyphs, g.ch, g.x, g.y, view.fontSize, b * core);
       } else {
-        // cooling back down: the letter returns, ember-tinted
-        g.color = mixColor(g.color, ember, nb);
-        g.alpha *= 1 - nb * f.transform * 0.6;
+        // cooling back down
+        g.color = mixColor(g.color, ember, nb * 0.6);
       }
     }
   }
@@ -253,7 +325,7 @@ export class TypingScene implements Scene {
       this.game.profile.record({ wpm: log.wpm, acc: log.acc, perfectRate: log.perfectRate, t: Date.now(), kind: 'run' }, T.profile);
       this.game.saveProfile();
     }
-    this.game.goto('tally', { log, breakdown });
+    this.game.goto('tally', { log, breakdown, snapped: this.snapped });
   }
 
   private finishIntro(now: number) {

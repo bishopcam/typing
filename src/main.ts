@@ -54,10 +54,11 @@ async function boot() {
       e.preventDefault();
       return;
     }
-    if (e.metaKey || (e.ctrlKey && e.key !== 'Backspace')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key !== 'Backspace') return;
     let k: KeyInput | null = null;
     const t = e.timeStamp;
-    if (e.key === 'Backspace') k = { kind: e.altKey || e.ctrlKey ? 'backword' : 'back', t };
+    // Option/Ctrl+Backspace deletes a word (monkeytype); Cmd+Backspace does too, since it's a common Mac habit.
+    if (e.key === 'Backspace') k = { kind: e.altKey || e.ctrlKey || e.metaKey ? 'backword' : 'back', t };
     else if (e.key === ' ') k = { kind: 'space', t };
     else if (e.key === 'Enter') k = { kind: 'enter', t };
     else if (e.key === 'Tab') k = { kind: 'tab', t };

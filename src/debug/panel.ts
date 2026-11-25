@@ -4,7 +4,7 @@ import { T, exportTuning, importTuning, resetTuning, saveTuning } from '../tunin
 
 const OPTIONS: Record<string, Record<string, unknown>> = {
   'run.wordList': { 'english-200': 'english-200', 'english-500': 'english-500' },
-  'catchup.preset': { flash: 'flash', snap: 'snap', both: 'both', none: 'none' },
+  'catchup.preset': { flash: 'flash', none: 'none' },
 };
 
 const RANGES: Record<string, { min: number; max: number; step?: number }> = {
@@ -13,6 +13,9 @@ const RANGES: Record<string, { min: number; max: number; step?: number }> = {
   'debug.fakeLead': { min: -4, max: 4, step: 0.05 },
   'ghost.speedMult': { min: 0.5, max: 1.5, step: 0.01 },
   'fire.cell': { min: 2, max: 12, step: 1 },
+  'leash.limitSec': { min: 1, max: 10, step: 0.1 },
+  'fire.sharpAlpha': { min: 0, max: 1, step: 0.01 },
+  'fire.blur': { min: 0, max: 30, step: 0.5 },
   'text.wordsPerRow': { min: 5, max: 16, step: 1 },
   'audio.master': { min: 0, max: 1, step: 0.01 },
   'modifiers.injectRate': { min: 0, max: 1, step: 0.01 },

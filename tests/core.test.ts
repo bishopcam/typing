@@ -9,6 +9,7 @@ import { Tension, type TensionParams } from '../src/core/pace/tension';
 import { scoreRun } from '../src/core/scoring/score';
 import { defaultRules, type ScoreParams } from '../src/core/scoring/rules';
 import { RunState } from '../src/core/level/level';
+import { launchSchedule } from '../src/core/scoring/schedule';
 
 const engine = (words: string[], seconds = 30) =>
   new TypingEngine(new SequenceSource(words), makeRng(1), { seconds, maxExtra: 8 });
@@ -83,6 +84,72 @@ describe('TypingEngine', () => {
   it('charAt walks the word stream with spaces', () => {
     const e = engine(['ab', 'cd']);
     expect([0, 1, 2, 3, 4, 5].map(e.charAt).join('')).toBe('ab cd ');
+  });
+});
+
+describe('deleting like monkeytype', () => {
+  it('backspace on an empty word steps back into a wrong previous word, keeping its input', () => {
+    const e = engine(['cat', 'dog']);
+    typeWord(e, 'cax ', 0);
+    expect(e.wi).toBe(1);
+    const r = e.input('back', undefined, 500);
+    expect(r?.kind).toBe('backprev');
+    expect(e.wi).toBe(0);
+    expect(e.current.typed).toBe('cax');
+    expect(e.current.submitted).toBe(false);
+    e.input('back', undefined, 600);
+    e.input('char', 't', 700);
+    e.input('space', undefined, 800);
+    expect(e.words[0].typed).toBe('cat');
+    expect(e.words[0].hadError).toBe(true); // fixed, but still not perfect
+  });
+
+  it('cannot step back into a correct word unless freedom mode is on', () => {
+    const e = engine(['cat', 'dog']);
+    typeWord(e, 'cat ', 0);
+    expect(e.input('back', undefined, 500)).toBeNull();
+    e.opts.freedom = true;
+    expect(e.input('back', undefined, 600)?.kind).toBe('backprev');
+  });
+
+  it('word-delete on an empty word jumps back and clears that word', () => {
+    const e = engine(['cat', 'dog']);
+    typeWord(e, 'cxt ', 0);
+    e.input('backword', undefined, 500);
+    expect(e.wi).toBe(0);
+    expect(e.current.typed).toBe('');
+  });
+
+  it('respects the owner veto (word scrolled off screen)', () => {
+    const e = engine(['cat', 'dog']);
+    typeWord(e, 'cxt ', 0);
+    e.canGoBack = () => false;
+    expect(e.input('back', undefined, 500)).toBeNull();
+  });
+
+  it('keeps accuracy across going back', () => {
+    const e = engine(['cat', 'dog']);
+    typeWord(e, 'cxt ', 0);
+    e.input('back', undefined, 500);
+    expect(e.keysTotal).toBe(3);
+    expect(e.keysCorrect).toBe(2);
+  });
+});
+
+describe('tally schedule', () => {
+  it('starts slow, accelerates, and lands near the target duration for any run size', () => {
+    for (const n of [20, 45, 90]) {
+      const t = launchSchedule(n, 0.62, 4.2, 0.014, 0.97);
+      expect(t).toHaveLength(n);
+      expect(t[1] - t[0]).toBeCloseTo(0.62, 5);
+      expect(t[n - 1]).toBeLessThan(4.3);
+      expect(t[n - 1]).toBeGreaterThan(3.5);
+      for (let i = 2; i < n; i++) expect(t[i] - t[i - 1]).toBeLessThanOrEqual(t[i - 1] - t[i - 2] + 1e-9);
+    }
+  });
+  it('a tiny run just plays slowly', () => {
+    const t = launchSchedule(4, 0.62, 4.2, 0.014, 0.97);
+    expect(t[3]).toBeLessThan(2);
   });
 });
 
