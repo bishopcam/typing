@@ -81,6 +81,22 @@ describe('TypingEngine', () => {
     expect(e.current.typed).toBe('a');
   });
 
+  it('a word-count test finishes as soon as the last word is typed correctly', () => {
+    const e = new TypingEngine(new SequenceSource(['ab', 'cd']), makeRng(1), { seconds: 0, wordLimit: 2, maxExtra: 8 });
+    typeWord(e, 'ab cd', 0);
+    expect(e.finished).toBe(true);
+    expect(e.words[1].submitted).toBe(true);
+    expect(e.stats(400).submitted).toBe(2);
+  });
+
+  it('a wrong last word still needs space to finish', () => {
+    const e = new TypingEngine(new SequenceSource(['ab', 'cd']), makeRng(1), { seconds: 0, wordLimit: 2, maxExtra: 8 });
+    typeWord(e, 'ab cx', 0);
+    expect(e.finished).toBe(false);
+    e.input('space', undefined, 500);
+    expect(e.finished).toBe(true);
+  });
+
   it('charAt walks the word stream with spaces', () => {
     const e = engine(['ab', 'cd']);
     expect([0, 1, 2, 3, 4, 5].map(e.charAt).join('')).toBe('ab cd ');

@@ -181,6 +181,13 @@ export class TypingEngine {
         if (correct) this.keysCorrect++;
         if (!correct) w.hadError = true;
         w.keys.push({ t, kind, ch, correct });
+        // Like monkeytype: a word-count test ends the moment the last word is typed correctly (no space needed).
+        if (this.opts.seconds === 0 && this.opts.wordLimit && this.wi === this.opts.wordLimit - 1 && w.typed === w.target) {
+          w.endT = t;
+          w.submitted = true;
+          this.wi++;
+          this.finishedAt = t;
+        }
         return { kind: 'char', word: w, correct, started };
       }
       case 'space': {
