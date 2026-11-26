@@ -40,6 +40,9 @@ export class TypingScene implements Scene {
   private aheadMs = 0;
   private fireMs = 0;
   private fireLevel = 0;
+  private prevRaw = 0;
+  /** Live run score (re-scored on every submitted word) for the score drone. */
+  private liveScore = 0;
   private bot: BotTypist | null = null;
   private botPending: { kind: EngineKey; ch?: string; at: number } | null = null;
   private lastKeyT = 0;
@@ -95,6 +98,8 @@ export class TypingScene implements Scene {
     this.aheadMs = 0;
     this.fireMs = 0;
     this.fireLevel = 0;
+    this.prevRaw = 0;
+    this.liveScore = 0;
     this.view.reset();
     this.debtTyped.clear();
     this.lastDebt = [];
@@ -115,6 +120,7 @@ export class TypingScene implements Scene {
 
   exit() {
     this.game.synth.fireRoar(0, 0);
+    this.game.synth.drone(0, false);
     this.snap.clear();
     this.root.position.set(0, 0);
   }
@@ -153,6 +159,7 @@ export class TypingScene implements Scene {
     if (res.kind === 'submit' && this.timeline) {
       res.word.gapAtSubmit = this.gapAt(this.eng.elapsed(t));
     }
+    if (res.kind === 'submit' && this.mode === 'run') this.rescore(t);
   }
 
   /**
@@ -167,6 +174,26 @@ export class TypingScene implements Scene {
     this.game.synth.whoosh();
     this.wasWarm = false;
     for (const [k, v] of this.burnt) this.burnt.set(k, Math.min(v, 0.35));
+  }
+
+  /** Score the run so far (with the race so far) for the drone. Cheap: a few dozen words. */
+  private rescore(t: number) {
+    const log = this.eng.log(t);
+    const el = Math.max(1, this.eng.elapsed(t));
+    log.race = { aheadShare: Math.min(1, this.aheadMs / el), fireShare: Math.min(1, this.fireMs / el) };
+    this.liveScore = scoreRun(log, this.game.rules, T.score).total;
+  }
+
+  /** The score drone: swells as (this level's score so far + this run's live score) nears the goal. */
+  private updateDrone() {
+    const run = this.game.run;
+    if (this.mode !== 'run' || !run || !this.eng.started || this.done || this.snapping) {
+      this.game.synth.drone(0, false);
+      return;
+    }
+    const ratio = (run.levelScore + this.liveScore) / Math.max(1, run.target());
+    const k = smoothstep(T.audio.droneFrom, 1, ratio) + (ratio > 1 ? Math.min(0.2, (ratio - 1) * 0.4) : 0);
+    this.game.synth.drone(k, ratio >= 1);
   }
 
   /** Gap to the ghost as you see it (ms, positive = behind): head start + race director warp included. */
@@ -207,6 +234,7 @@ export class TypingScene implements Scene {
     const game = this.game;
     if (!this.snapping) this.driveBot(now);
     this.drips.update(dtMs / 1000);
+    this.updateDrone();
 
     this.eng.update(now);
     if (!this.done && !this.snapping && this.mode === 'run' && this.eng.finished) return this.finishRun(now);
@@ -220,6 +248,9 @@ export class TypingScene implements Scene {
       ghostPos = this.eng.started ? this.timeline.posAt(this.director.clock(el, T.race)) : 0;
       if (this.eng.started) {
         raw = this.gapAt(el);
+        // the ghost box wobbles the moment you pass it
+        if (this.prevRaw > 0 && raw <= 0) this.view.ghostJuice.up(0.7);
+        this.prevRaw = raw;
         if (!this.snapping && this.mode === 'run') {
           this.director.update(dtMs, el, T.run.seconds * 1000, raw, T.race);
           if (raw < 0) this.aheadMs += dtMs;

@@ -4,7 +4,7 @@
  *
  * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
  */
-export const TUNING_VERSION = 9;
+export const TUNING_VERSION = 10;
 
 const defaults = {
   run: {
@@ -200,6 +200,8 @@ const defaults = {
     fasterMult: 2, // each typed "faster" multiplies the tally speed by this
     speedMax: 16,
     rainbowFrom: 0.45,
+    popHold: 2.5, // a pop stays up this many beats (so it's readable at the pace the tally is going)
+    revealGapMs: 650, // gap between the staged end reveals (total, race, progress, result, menu)
     litHeat: 0.4, // letters that burned during the run keep burning this much in flight
     flairMin: 0.3, // share of the escalation a weak run still gets...
     flairCurve: 1.4, // ...ramping to full when one run reaches the level goal
@@ -244,6 +246,16 @@ const defaults = {
     labCycle: false, // sweep through all tiers automatically
     labSound: true,
   },
+  /** The juice pulse: dip, then a decaying wobble + twist. Used on scoring words, counters, menu items, the ghost. */
+  juice: {
+    reducedMotion: false, // accessibility: turns every pulse off
+    amount: 0.4,
+    durSec: 0.4,
+    dip: 0.6, // how much smaller it gets at the start (× amount)
+    wobbleHz: 8,
+    twist: 0.35, // radians of rotation wiggle (× amount)
+    twistHz: 6.5,
+  },
   /** Particle engine (batched ParticleContainer). */
   particles: {
     density: 1, // scales every effect's spawn count (0.5 = half, 2 = double)
@@ -254,6 +266,8 @@ const defaults = {
     master: 0.5,
     keyClicks: false,
     roar: 0.22, // the fire's main sound: a soft push of air
+    drone: 0.12, // a quiet pad during the run that swells as your score nears the level goal
+    droneFrom: 0.15, // share of the goal where the drone starts to be heard
     crackle: 0.01, // a very sparse crackle on top
     whoosh: 0.22, // fire put out by a typo
     fizzle: 0.05, // sparks/fire dying because you fell back

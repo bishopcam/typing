@@ -36,6 +36,8 @@ export type TriggerKind = 'chips' | 'mult' | 'xmult' | 'info';
 export interface Trigger {
   label: string;
   kind: TriggerKind;
+  /** The amount added (mult) or multiplied (xmult), so the tally can play each source as its own beat. */
+  value?: number;
 }
 
 export interface LetterScore {
@@ -118,7 +120,7 @@ export const perfectWord: Rule = {
   apply({ word, params }) {
     if (!word.perfect) return;
     word.multX *= params.perfectX;
-    word.triggers.push({ label: `PERFECT ×${fmt(params.perfectX)}`, kind: 'xmult' });
+    word.triggers.push({ label: `PERFECT ×${fmt(params.perfectX)}`, kind: 'xmult', value: params.perfectX });
   },
 };
 
@@ -129,7 +131,7 @@ export const streakBonus: Rule = {
     if (!word.perfect || word.streak < 2) return;
     const add = params.streakAdd * Math.min(word.streak - 1, params.streakCap);
     word.multAdd += add;
-    word.triggers.push({ label: `STREAK +${fmt(add)}`, kind: 'mult' });
+    word.triggers.push({ label: `STREAK +${fmt(add)}`, kind: 'mult', value: add });
   },
 };
 
@@ -141,7 +143,7 @@ export const aheadBonus: Rule = {
     const lead = Math.min(-word.gapMs / 1000, params.aheadCapSec);
     const add = params.aheadAdd + params.aheadPerSec * lead;
     word.multAdd += add;
-    word.triggers.push({ label: `AHEAD +${fmt(add)}`, kind: 'mult' });
+    word.triggers.push({ label: `AHEAD +${fmt(add)}`, kind: 'mult', value: add });
   },
 };
 

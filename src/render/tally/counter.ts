@@ -2,6 +2,7 @@ import { Container } from 'pixi.js';
 import { clamp } from '../../core/rng';
 import { T } from '../../tuning';
 import type { PixelFire } from '../fx/pixelFire';
+import { Juice } from '../juice';
 import { GlyphPool, hsl, mixColor, type GlyphAtlas } from '../glyphs';
 
 export interface CounterOpts {
@@ -23,6 +24,7 @@ export class ReelCounter extends Container {
   private vel = 0;
   heat = 0;
   private punchV = 0;
+  readonly juice = new Juice();
   private readonly pool: GlyphPool;
   /** Base position (shake is applied on top). */
   bx = 0;
@@ -41,6 +43,7 @@ export class ReelCounter extends Container {
 
   punch(amount = T.counter.punch) {
     this.punchV = Math.max(this.punchV, amount);
+    this.juice.up(Math.min(1, amount * 1.6));
   }
 
   snapTo(v: number) {
@@ -59,10 +62,12 @@ export class ReelCounter extends Container {
       this.vel = 0;
     }
     this.punchV *= Math.exp(-dt * 9);
+    this.juice.update(dt);
 
     const heat = clamp(this.heat, 0, 1);
-    const s = 1 + heat * c.growMax + this.punchV;
+    const s = (1 + heat * c.growMax + this.punchV) * this.juice.scale;
     this.scale.set(s);
+    this.rotation = this.juice.rotation;
     const shake = heat * heat * c.shakeMax;
     this.position.set(this.bx + (Math.random() - 0.5) * 2 * shake, this.by + (Math.random() - 0.5) * 2 * shake);
 

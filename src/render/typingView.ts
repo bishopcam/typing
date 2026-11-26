@@ -4,6 +4,7 @@ import { charsPerRow, layoutRows, nextTopRow, type RowLayout } from '../core/typ
 import type { TypingEngine } from '../core/typing/engine';
 import { T, hex } from '../tuning';
 import { GlyphPool, GlyphText, mixColor, type GlyphAtlas } from './glyphs';
+import { Juice } from './juice';
 
 /** One visible character this frame. Effects edit these before they're drawn. */
 export interface GlyphState {
@@ -78,6 +79,8 @@ export class TypingView {
   ghostOffsetY = 0;
   caretAlpha = 1;
   timerTint: number | null = null;
+  /** Wobble on the ghost box (e.g. when you pass it). */
+  readonly ghostJuice = new Juice();
 
   constructor(readonly atlas: GlyphAtlas) {
     this.pool = new GlyphPool(atlas);
@@ -316,10 +319,12 @@ export class TypingView {
       const bw = this.adv * 1.02 * this.ghostScaleX;
       const bh = f * 1.25;
       const col = this.ghostTint === 0xffffff ? hex(T.ghost.colBox) : this.ghostTint;
-      const gx = this.ghostX + this.ghostOffsetX;
-      const gy = this.ghostY + this.ghostOffsetY;
+      this.ghostJuice.update(dtMs / 1000);
+      this.ghost.position.set(this.ghostX + this.ghostOffsetX, this.ghostY + this.ghostOffsetY);
+      this.ghost.scale.set(this.ghostJuice.scale);
+      this.ghost.rotation = this.ghostJuice.rotation;
       this.ghost
-        .rect(gx - bw / 2, gy - bh / 2, bw, bh)
+        .rect(-bw / 2, -bh / 2, bw, bh)
         .stroke({ width: Math.max(1.5, f * 0.06), color: col, alpha: T.ghost.boxAlpha * this.ghostAlpha, alignment: 0.5 });
     }
 

@@ -5,6 +5,7 @@ import type { KeyInput } from '../../game';
 import { T, hex } from '../../tuning';
 import { BlockParticles } from '../fx/particles';
 import { GlyphPool, mixColor, type GlyphAtlas } from '../glyphs';
+import { Juice } from '../juice';
 
 export interface MenuItem {
   label: string;
@@ -49,6 +50,7 @@ export class TypedMenu {
   private flyers: Flyer[] = [];
   private filled: number[] = []; // per item: letters filled
   private pops: number[][] = []; // per item per letter: pop timer
+  private juices: Juice[] = []; // per item: wobble when the word hits it
   private selected = -1;
   private selectT = 0;
   private time = 0;
@@ -77,6 +79,7 @@ export class TypedMenu {
     this.items = items;
     this.filled = items.map(() => 0);
     this.pops = items.map((it) => it.label.split('').map(() => 0));
+    this.juices = items.map(() => new Juice());
     this.buffer = '';
     this.flyers = [];
     this.selected = -1;
@@ -159,6 +162,8 @@ export class TypedMenu {
 
     // items: prefix-matched letters light up, filled letters are white and pop when hit
     this.items.forEach((it, i) => {
+      const jz = this.juices[i];
+      jz?.update(dt);
       const match = it.label.startsWith(this.buffer) && this.buffer.length > 0;
       [...it.label].forEach((ch, ci) => {
         let col = colDim;
@@ -166,8 +171,13 @@ export class TypedMenu {
         else if (match && ci < this.buffer.length) col = colHint;
         const pop = this.pops[i][ci];
         if (pop > 0) this.pops[i][ci] = Math.max(0, pop - dt * 4);
-        const sp = this.pool.get(ch, this.itemX(i, ci), this.itemY - pop * f * 0.25, f, col, 1);
-        sp.scale.set(sp.scale.x * (1 + pop * 0.5));
+        // the whole word wobbles around its center when hit
+        const cx = this.itemX(i, (it.label.length - 1) / 2);
+        const js = jz ? jz.scale : 1;
+        const x = cx + (this.itemX(i, ci) - cx) * js;
+        const sp = this.pool.get(ch, x, this.itemY - pop * f * 0.25, f, col, 1);
+        sp.scale.set(sp.scale.x * (1 + pop * 0.5) * js);
+        sp.rotation = jz ? jz.rotation : 0;
       });
     });
 
@@ -197,6 +207,7 @@ export class TypedMenu {
           if (!this.instant) this.filled[fl.item] = Math.max(this.filled[fl.item], ci + 1);
           if (this.pops[fl.item]) this.pops[fl.item][ci] = 1;
           if (ci === 0) {
+            this.juices[fl.item]?.up(0.8);
             this.synth?.blip(4);
             this.synth?.thump(0.12);
           }

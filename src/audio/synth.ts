@@ -298,6 +298,59 @@ export class Synth {
     crack.start(t, Math.random() * 0.3, 0.06);
   }
 
+  private droneNodes: { gain: GainNode; filter: BiquadFilterNode; shimmer: GainNode } | null = null;
+
+  /**
+   * A quiet pad under the run that swells as your score nears the level goal: an audio "you're on pace"
+   * with no numbers on screen. `level` 0..1 is the volume share; `cleared` adds a high shimmer once the
+   * goal is passed. Call every frame; 0 fades it out.
+   */
+  drone(level: number, cleared: boolean) {
+    const ctx = this.ready();
+    if (!ctx) {
+      if (this.droneNodes && this.ctx) this.droneNodes.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+      return;
+    }
+    if (!this.droneNodes) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 400;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      filter.connect(gain);
+      gain.connect(this.master!);
+      const voices: [number, OscillatorType, number][] = [[110, 'sine', 0.5], [164.81, 'triangle', 0.22], [220.6, 'sine', 0.18]];
+      for (const [f, type, v] of voices) {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.value = v;
+        o.connect(g);
+        g.connect(filter);
+        o.start();
+      }
+      const shimmer = ctx.createGain();
+      shimmer.gain.value = 0;
+      shimmer.connect(this.master!);
+      for (const f of [659.25, 880.4]) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = f;
+        o.connect(shimmer);
+        o.start();
+      }
+      this.droneNodes = { gain, filter, shimmer };
+    }
+    const t = ctx.currentTime;
+    const d = this.droneNodes;
+    const k = Math.max(0, Math.min(1.2, level));
+    d.gain.gain.setTargetAtTime(T.audio.drone * k, t, 0.4);
+    d.filter.frequency.setTargetAtTime(380 + 1400 * Math.min(1, k), t, 0.4);
+    const sh = cleared && k > 0 ? T.audio.drone * 0.12 * (0.7 + 0.3 * Math.sin(t * 3)) : 0;
+    d.shimmer.gain.setTargetAtTime(sh, t, 0.3);
+  }
+
   /** Little rising blip for menu letters landing. */
   blip(i: number) {
     this.tick(i * 2, 0.1);
