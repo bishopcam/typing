@@ -1,7 +1,8 @@
 import { Container } from 'pixi.js';
 import { clamp, halfLifeK, lerp, makeRng, smoothstep } from '../core/rng';
-import { ConstantPace, PaceTimeline, WeightedPace, gapMs, normalizedWeights } from '../core/pace/model';
+import { ConstantPace, PaceTimeline, WeightedPace, normalizedWeights } from '../core/pace/model';
 import { Tension } from '../core/pace/tension';
+import { RaceDirector } from '../core/pace/director';
 import { scoreRun } from '../core/scoring/score';
 import { BotTypist } from '../core/sim/bot';
 import { TypingEngine, type KeyKind as EngineKey } from '../core/typing/engine';
@@ -33,6 +34,11 @@ export class TypingScene implements Scene {
   private source!: WordSource;
   private timeline: PaceTimeline | null = null;
   private readonly tension = new Tension();
+  private director = new RaceDirector();
+  /** Race bookkeeping for the race multiplier: ms of the run spent ahead / on fire. */
+  private aheadMs = 0;
+  private fireMs = 0;
+  private fireLevel = 0;
   private bot: BotTypist | null = null;
   private botPending: { kind: EngineKey; ch?: string; at: number } | null = null;
   private lastKeyT = 0;
@@ -81,6 +87,10 @@ export class TypingScene implements Scene {
     // like monkeytype: you can only step back into a word that's still on screen
     this.eng.canGoBack = (prev) => (this.view.rowOfWord(prev.index) ?? -1) >= this.view.topRow;
     this.tension.reset();
+    this.director = new RaceDirector();
+    this.aheadMs = 0;
+    this.fireMs = 0;
+    this.fireLevel = 0;
     this.view.reset();
     this.debtTyped.clear();
     this.lastDebt = [];
@@ -134,7 +144,7 @@ export class TypingScene implements Scene {
       }
     }
     if (res.kind === 'submit' && this.timeline) {
-      res.word.gapAtSubmit = gapMs(this.timeline, this.eng.charIndex(), this.eng.elapsed(t));
+      res.word.gapAtSubmit = this.gapAt(this.eng.elapsed(t));
     }
   }
 
@@ -150,6 +160,12 @@ export class TypingScene implements Scene {
     this.game.synth.whoosh();
     this.wasWarm = false;
     for (const [k, v] of this.burnt) this.burnt.set(k, Math.min(v, 0.35));
+  }
+
+  /** Gap to the ghost as you see it (ms, positive = behind): head start + race director warp included. */
+  private gapAt(elapsedMs: number): number {
+    if (!this.timeline) return 0;
+    return this.director.clock(elapsedMs, T.race) - this.timeline.timeAt(this.eng.charIndex());
   }
 
   private driveBot(now: number) {
@@ -193,8 +209,16 @@ export class TypingScene implements Scene {
     let ghostPos: number | null = null;
     if (this.timeline && T.ghost.enabled) {
       const el = this.eng.elapsed(now);
-      ghostPos = this.eng.started ? this.timeline.posAt(el) : 0;
-      if (this.eng.started) raw = gapMs(this.timeline, this.eng.charIndex(), el);
+      ghostPos = this.eng.started ? this.timeline.posAt(this.director.clock(el, T.race)) : 0;
+      if (this.eng.started) {
+        raw = this.gapAt(el);
+        if (!this.snapping && this.mode === 'run') {
+          this.director.update(dtMs, el, T.run.seconds * 1000, raw, T.race);
+          if (raw < 0) this.aheadMs += dtMs;
+          if (this.fireLevel > 0) this.fireMs += dtMs;
+        }
+      }
+      game.stats.director = this.director.mode;
     }
     if (T.debug.fakeLead !== 0) raw = -T.debug.fakeLead * 1000;
     const ev = this.snapping ? null : this.tension.update(dtMs, raw, now, T.tension);
@@ -295,6 +319,7 @@ export class TypingScene implements Scene {
     const live = f.enabled && !!this.timeline && !this.snapping;
     let level = live ? smoothstep(f.startSec, f.fullSec, lead) : 0;
     level *= 1 - this.fireOut;
+    this.fireLevel = level;
     // before the fire lights: sparse sparks popping off the letters you just typed, thicker as you pull ahead
     const pre = live && level <= 0 && this.fireOut < 0.5 ? clamp((lead - f.sparkFromSec) / Math.max(0.05, f.startSec - f.sparkFromSec), 0, 1) : 0;
     if (pre > 0 && Math.random() < f.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
@@ -364,6 +389,9 @@ export class TypingScene implements Scene {
   private finishRun(now: number) {
     this.done = true;
     const log = this.eng.log(now);
+    // the race: share of the whole run (a snapped run counts the missing time as behind)
+    const runMs = T.run.seconds * 1000;
+    log.race = { aheadShare: Math.min(1, this.aheadMs / runMs), fireShare: Math.min(1, this.fireMs / runMs) };
     const breakdown = scoreRun(log, this.game.rules, T.score);
     if (log.words.length >= 3 && log.wpm > 5) {
       this.game.profile.record({ wpm: log.wpm, acc: log.acc, perfectRate: log.perfectRate, t: Date.now(), kind: 'run' }, T.profile);

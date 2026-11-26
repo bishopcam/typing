@@ -26,24 +26,28 @@ const N = 300;
 const makeSource = () => new FrequencySource(words200);
 const avg = makeSource().avgLength;
 const rules = defaultRules();
+const race = { headStartSec: T.race.headStartSec, fireStartSec: T.fire.startSec };
 const opts: ExpectedOptions = {
   makeSource, avgWordLen: avg, seconds: T.run.seconds, baselineWpm: baseline,
   perfectRate: T.profile.defaultPerfectRate, rules, score: T.score,
+  paceMult: T.race.paceMult, ...race,
 };
-const ghost = new ConstantPace(baseline);
+const ghost = new ConstantPace(baseline * T.race.paceMult);
 
 function batch(label: string, wpm: number, perfectRate: number) {
   const bot = calibratedBot(opts, wpm, perfectRate);
   const res = Array.from({ length: N }, (_, i) =>
-    simulateRun({ makeSource, seconds: T.run.seconds, bot, ghost, rules, score: T.score, seed: 5000 + i }),
+    simulateRun({ makeSource, seconds: T.run.seconds, bot, ghost, rules, score: T.score, seed: 5000 + i, ...race }),
   );
   const scores = res.map((r) => r.score);
   const wpms = res.map((r) => r.wpm);
   const perf = res.map((r) => r.breakdown.perfectWords / Math.max(1, r.breakdown.words.length));
   const avgMult = res.map((r) => r.breakdown.words.reduce((s, w) => s + w.mult, 0) / Math.max(1, r.breakdown.words.length));
+  const raceM = res.map((r) => r.breakdown.raceMult);
+  const aheadS = res.map((r) => r.log.race?.aheadShare ?? 0);
   console.log(
     `${label.padEnd(26)} netWPM ${median(wpms).toFixed(0).padStart(4)}  perfect ${(median(perf) * 100).toFixed(0).padStart(3)}%` +
-      `  avgMult ${median(avgMult).toFixed(2).padStart(5)}  score med ${median(scores).toFixed(0).padStart(5)}  p90 ${percentile(scores, 0.9).toFixed(0).padStart(5)}`,
+      `  avgMult ${median(avgMult).toFixed(2).padStart(5)}  ahead ${(median(aheadS) * 100).toFixed(0).padStart(3)}%  race ×${median(raceM).toFixed(2)}  score med ${median(scores).toFixed(0).padStart(5)}  p90 ${percentile(scores, 0.9).toFixed(0).padStart(5)}`,
   );
   return { scores, med: median(scores) };
 }

@@ -19,6 +19,17 @@ export interface ScoreParams {
   heatStreakFull: number;
   heatLeadFull: number;
   heatStreakShare: number;
+  /**
+   * Race multiplier on the whole run: base + ahead × aheadShare^curve + fire × fireShare, clamped.
+   * Behind most of the run ≈ ×0.5–0.9 (punishing); ahead the whole way and on fire = ×3.
+   */
+  raceEnabled: boolean;
+  raceBase: number;
+  raceAhead: number;
+  raceCurve: number;
+  raceFire: number;
+  raceMin: number;
+  raceMax: number;
 }
 
 export type TriggerKind = 'chips' | 'mult' | 'xmult' | 'info';
@@ -56,6 +67,9 @@ export interface WordScore {
 
 export interface ScoreBreakdown {
   words: WordScore[];
+  /** Sum of word scores, before the race multiplier. */
+  base: number;
+  raceMult: number;
   total: number;
   perfectWords: number;
   maxStreak: number;
@@ -131,6 +145,22 @@ export const aheadBonus: Rule = {
   },
 };
 
+/** Run-level race multiplier from how much of the run you led, and how much of it you were on fire. */
+export const raceMultiplier: Rule = {
+  id: 'race',
+  phase: 'run',
+  apply({ log, params, breakdown }) {
+    if (!params.raceEnabled || !log.race) return;
+    const { aheadShare, fireShare } = log.race;
+    const m = params.raceBase + params.raceAhead * Math.pow(Math.max(0, aheadShare), params.raceCurve) + params.raceFire * Math.max(0, fireShare);
+    breakdown.raceMult = Math.min(params.raceMax, Math.max(params.raceMin, m));
+  },
+};
+
+/**
+ * Words score chips × mult (perfect, streak). Being ahead is rewarded once, on the whole run, by the race
+ * multiplier (aheadBonus is kept as an optional per-word rule but isn't in the default set).
+ */
 export function defaultRules(): Rule[] {
-  return [letterChips, streakBonus, aheadBonus, perfectWord];
+  return [letterChips, streakBonus, perfectWord, raceMultiplier];
 }

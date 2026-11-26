@@ -10,7 +10,7 @@ import type { Rule, ScoreBreakdown, ScoreCtx, ScoreParams, WordScore } from './r
  * Run total = sum of word scores.
  */
 export function scoreRun(log: RunLog, rules: readonly Rule[], params: ScoreParams): ScoreBreakdown {
-  const breakdown: ScoreBreakdown = { words: [], total: 0, perfectWords: 0, maxStreak: 0 };
+  const breakdown: ScoreBreakdown = { words: [], base: 0, raceMult: 1, total: 0, perfectWords: 0, maxStreak: 0 };
   const letterRules = rules.filter((r) => r.phase === 'letter');
   const wordRules = rules.filter((r) => r.phase === 'word');
   const runRules = rules.filter((r) => r.phase === 'run');
@@ -58,8 +58,9 @@ export function scoreRun(log: RunLog, rules: readonly Rule[], params: ScoreParam
     breakdown.maxStreak = Math.max(breakdown.maxStreak, streak);
   }
 
+  breakdown.base = breakdown.words.reduce((s, w) => s + w.score, 0);
   const ctx: ScoreCtx = { params, log, word: breakdown.words[0], letter: null, letterIndex: -1, breakdown };
   for (const r of runRules) r.apply(ctx);
-  breakdown.total = breakdown.words.reduce((s, w) => s + w.score, 0);
+  breakdown.total = Math.round(breakdown.base * breakdown.raceMult);
   return breakdown;
 }

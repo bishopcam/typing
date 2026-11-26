@@ -64,7 +64,7 @@ export class Game {
   current: Scene | null = null;
   currentName = '';
   /** Live numbers for the debug panel. */
-  readonly stats = { fps: 0, gapMs: 0, tension: 0, ghostWpm: 0, baseline: 0, wpm: 0 };
+  readonly stats = { fps: 0, gapMs: 0, tension: 0, ghostWpm: 0, baseline: 0, wpm: 0, director: 'cruise' as string };
 
   constructor(
     readonly app: Application,
@@ -127,7 +127,7 @@ export class Game {
   ghostWpm(): number {
     if (T.ghost.wpmOverride > 0) return T.ghost.wpmOverride;
     const base = this.run?.baselineWpm ?? this.profile.snapshot(T.profile);
-    return base * T.ghost.speedMult;
+    return base * T.ghost.speedMult * T.race.paceMult;
   }
 
   expectedScore(baseline: number): number {
@@ -136,6 +136,10 @@ export class Game {
       makeSource: () => bank.make(),
       avgWordLen: bank.make().avgLength,
       seconds: T.run.seconds,
+      // the ghost's speed already includes paceMult (ghostWpm); expected score mirrors that race setup
+      paceMult: T.race.paceMult,
+      headStartSec: T.race.headStartSec,
+      fireStartSec: T.fire.startSec,
       baselineWpm: baseline,
       perfectRate: T.level.personalAccuracy ? this.profile.perfectRate(T.profile) : T.profile.defaultPerfectRate,
       rules: this.rules,

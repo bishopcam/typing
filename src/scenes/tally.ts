@@ -19,7 +19,7 @@ export interface TallyArgs {
   snapped?: boolean;
 }
 
-type Phase = 'launch' | 'merge' | 'progress' | 'menu';
+type Phase = 'launch' | 'merge' | 'race' | 'progress' | 'menu';
 
 /**
  * Balatro-style tally: your words launch one at a time in arcs, the letters tumble and bump,
@@ -39,6 +39,8 @@ export class TallyScene implements Scene {
   private readonly levelText: GlyphText;
   private readonly targetText: GlyphText;
   private readonly outcomeText: GlyphText;
+  /** The "RACE ×2.40" stamp that hits the total at the end. */
+  private readonly raceText: GlyphText;
   private readonly bar = new Graphics();
   private readonly menu: TypedMenu;
 
@@ -81,12 +83,13 @@ export class TallyScene implements Scene {
     this.levelText = new GlyphText(game.glyphs);
     this.targetText = new GlyphText(game.glyphs);
     this.outcomeText = new GlyphText(game.glyphs);
+    this.raceText = new GlyphText(game.bold);
     this.menu = new TypedMenu(game.glyphs, [], game.synth);
     this.cmd = new TypedMenu(game.glyphs, [], game.synth);
     this.cmd.instant = true;
     this.root.addChild(
       this.splashes.root, this.letters.root, this.chips, this.mult, this.times, this.total, this.triggers,
-      this.bar, this.levelText, this.targetText, this.outcomeText, this.menu.root, this.popPool.root, this.cmd.root,
+      this.bar, this.levelText, this.targetText, this.outcomeText, this.raceText, this.menu.root, this.popPool.root, this.cmd.root,
     );
   }
 
@@ -126,6 +129,8 @@ export class TallyScene implements Scene {
     this.total.opts.color = hex(T.counter.colTotal);
     this.triggers.set('', 12, 0xffffff);
     this.outcomeText.set('', 12, 0xffffff);
+    this.raceText.set('', 12, 0xffffff);
+    this.raceText.scale.set(1);
     this.levelText.set('', 12, 0xffffff);
     this.targetText.set('', 12, 0xffffff);
     this.bar.clear();
@@ -184,7 +189,7 @@ export class TallyScene implements Scene {
     this.pops = [];
     this.physics.clear();
     this.splashes.clear();
-    this.total.target = this.breakdown.total;
+    this.total.target = this.breakdown.base;
     this.phase = 'merge';
     this.phaseT = 0;
   }
@@ -385,7 +390,7 @@ export class TallyScene implements Scene {
         this.runEvents(true);
         this.phase = 'merge';
         this.phaseT = 0;
-        if (t.countOnExit) this.total.target = this.breakdown.total;
+        if (t.countOnExit) this.total.target = this.breakdown.base;
       }
     }
 
@@ -437,6 +442,7 @@ export class TallyScene implements Scene {
     if (this.phase === 'launch') this.total.heat = this.heatS;
     this.phaseT += dt;
     if (this.phase === 'merge') this.updateMerge();
+    if (this.phase === 'race') this.updateRace();
     if (this.phase === 'progress' || this.phase === 'menu') this.updateProgress(dt);
     const fire = this.game.fire;
     this.chips.update(dt, fire, this.time);
@@ -466,11 +472,43 @@ export class TallyScene implements Scene {
     this.triggers.set('', 12, 0xffffff);
     if (k >= 1) {
       this.chips.visible = this.mult.visible = false;
-      this.total.snapTo(this.breakdown.total);
-      // the total only fully burns if this run cleared the goal on its own
-      this.total.heat = this.goalFrac >= 1 ? 1 : Math.max(this.heatS, (this.breakdown.maxStreak >= T.score.heatStreakFull ? 1 : 0) * this.flair);
-      this.total.punch(0.4 + 0.5 * this.flair);
-      this.game.synth.slam(0.45 + 0.55 * this.flair);
+      this.total.snapTo(this.breakdown.base);
+      this.total.heat = Math.min(this.heatS, 0.6);
+      this.total.punch(0.3 + 0.3 * this.flair);
+      this.game.synth.slam(0.35 + 0.35 * this.flair);
+      this.phase = this.breakdown.raceMult !== 1 ? 'race' : 'progress';
+      this.phaseT = 0;
+      if (this.phase === 'progress') this.finishTotalHeat();
+    }
+  }
+
+  /** The total only fully burns if this run cleared the goal on its own (or raced brilliantly). */
+  private finishTotalHeat() {
+    const streakHot = (this.breakdown.maxStreak >= T.score.heatStreakFull ? 1 : 0) * this.flair;
+    const raceHot = clamp((this.breakdown.raceMult - 1.5) / 1.5, 0, 1);
+    this.total.heat = this.goalFrac >= 1 ? 1 : Math.max(this.heatS, streakHot, raceHot);
+  }
+
+  /** The race result stamps onto the total: "RACE ×2.40", then the total rolls up (or down) to the final. */
+  private updateRace() {
+    const { W, H } = this.game;
+    const m = this.breakdown.raceMult;
+    const t = this.phaseT;
+    const slamAt = 0.28;
+    const k = clamp(t / slamAt, 0, 1);
+    const scale = t < slamAt ? 2.4 - 1.4 * k * k : 1 + 0.15 * Math.exp(-(t - slamAt) * 8) * Math.cos((t - slamAt) * 30);
+    const col = m < 1 ? 0xc4524f : m < 2 ? mixColor(0xe6e6e6, 0xffd25a, m - 1) : mixColor(0xffd25a, 0xff6a2a, Math.min(1, (m - 2) / 1));
+    this.raceText.position.set(W / 2, H * 0.25);
+    this.raceText.scale.set(scale);
+    this.raceText.alpha = Math.min(1, t / 0.12);
+    this.raceText.set(`RACE ×${m.toFixed(2)}`, T.counter.fontSize * 0.55, col, 0.5);
+    if (t >= slamAt && this.total.target !== this.breakdown.total) {
+      this.total.target = this.breakdown.total;
+      this.total.punch(m >= 1 ? 0.5 + 0.35 * (m - 1) : 0.2);
+      this.finishTotalHeat();
+      this.game.synth.slam(m >= 1 ? Math.min(1.2, 0.5 + 0.3 * m) : 0.3);
+    }
+    if (t > slamAt + 0.9) {
       this.phase = 'progress';
       this.phaseT = 0;
     }

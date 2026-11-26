@@ -4,7 +4,7 @@
  *
  * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
  */
-export const TUNING_VERSION = 7;
+export const TUNING_VERSION = 8;
 
 const defaults = {
   run: {
@@ -33,6 +33,21 @@ const defaults = {
     colCaret: '#e6e6e6',
     colTimer: '#5a5a5a',
     yCenter: 0.42, // vertical position of the text block (0..1 of screen)
+  },
+  /** Racing rival: head start, a hair under your pace, and a zero-sum race director for drama. */
+  race: {
+    headStartSec: 0.35, // the ghost leaves this late
+    paceMult: 0.97, // ...and runs at this fraction of your baseline
+    enabled: true, // race director on/off (surges, fight-back, easing)
+    maxWarpSec: 0.6,
+    maxRate: 0.12,
+    accel: 0.8,
+    comfortSec: 1.0,
+    comfortHoldSec: 1.5,
+    closeSec: 0.5,
+    passFightSec: 1.2,
+    farBehindSec: 1.5,
+    settleSec: 5,
   },
   ghost: {
     enabled: true,
@@ -128,11 +143,21 @@ const defaults = {
     letterChip: 1,
     letterValues: false,
     perfectX: 2,
-    streakAdd: 0.35,
-    streakCap: 20,
+    streakAdd: 0.1,
+    streakCap: 15,
+    // per-word ahead bonus (only used if the aheadBonus rule is added back; the race multiplier replaced it)
     aheadAdd: 0.25,
     aheadPerSec: 0.75,
     aheadCapSec: 3,
+    // race multiplier on the whole run: base + ahead × aheadShare^curve + fire × fireShare
+    // (sim: typical run ≈ ×1.5, slow run ≈ ×0.8, ahead + on fire all run ≈ ×2.9)
+    raceEnabled: true,
+    raceBase: 0.5,
+    raceAhead: 1,
+    raceCurve: 1.5,
+    raceFire: 1.5, // fire needs a real lead and a clean run, so it's where the big race reward lives
+    raceMin: 0.5,
+    raceMax: 3,
     heatStreakFull: 15,
     heatLeadFull: 1,
     heatStreakShare: 0.65,

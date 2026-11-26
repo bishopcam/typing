@@ -7,7 +7,8 @@ import { ConstantPace, PaceTimeline, WeightedPace, gapMs, normalizedWeights, msP
 import { SkillProfile, nextBaseline, type ProfileParams } from '../src/core/pace/profile';
 import { Tension, type TensionParams } from '../src/core/pace/tension';
 import { scoreRun } from '../src/core/scoring/score';
-import { defaultRules, type ScoreParams } from '../src/core/scoring/rules';
+import { aheadBonus, defaultRules, letterChips, perfectWord, streakBonus, type ScoreParams } from '../src/core/scoring/rules';
+import { RaceDirector, type DirectorParams } from '../src/core/pace/director';
 import { RunState } from '../src/core/level/level';
 import { launchSchedule } from '../src/core/scoring/schedule';
 
@@ -272,6 +273,7 @@ describe('tension', () => {
 const SP: ScoreParams = {
   letterChip: 1, letterValues: false, perfectX: 2, streakAdd: 0.1, streakCap: 60, aheadAdd: 0.5, aheadPerSec: 0, aheadCapSec: 3,
   heatStreakFull: 20, heatLeadFull: 1, heatStreakShare: 0.65,
+  raceEnabled: true, raceBase: 0.5, raceAhead: 2, raceCurve: 1.5, raceFire: 0.5, raceMin: 0.5, raceMax: 3,
 };
 
 describe('scoring', () => {
@@ -285,7 +287,7 @@ describe('scoring', () => {
     e.words[2].gapAtSubmit = -300;
     t = typeWord(e, 're', t); // partial
     e.update(30000);
-    const b = scoreRun(e.log(30000), defaultRules(), SP);
+    const b = scoreRun(e.log(30000), [letterChips, streakBonus, aheadBonus, perfectWord], SP);
     expect(b.words.map((w) => w.perfect)).toEqual([true, true, false, false]);
     // cat: 3 chips × (1) × 2 = 6
     expect(b.words[0].score).toBe(6);
@@ -299,6 +301,60 @@ describe('scoring', () => {
     expect(b.words[3].partial).toBe(true);
     expect(b.words[3].score).toBe(2);
     expect(b.total).toBe(21);
+  });
+});
+
+describe('race multiplier', () => {
+  const run = (race?: { aheadShare: number; fireShare: number }) => {
+    const e = engine(['cat', 'dog']);
+    typeWord(e, 'cat dog ', 0);
+    e.update(30000);
+    const log = e.log(30000);
+    log.race = race;
+    return scoreRun(log, defaultRules(), SP);
+  };
+  it('multiplies the whole run, punishing a run spent behind and peaking at x3', () => {
+    const base = run().total; // no race info -> x1
+    expect(run({ aheadShare: 0, fireShare: 0 }).raceMult).toBe(0.5);
+    expect(run({ aheadShare: 1, fireShare: 1 }).raceMult).toBe(3);
+    const mid = run({ aheadShare: 0.7, fireShare: 0.2 });
+    expect(mid.raceMult).toBeCloseTo(0.5 + 2 * Math.pow(0.7, 1.5) + 0.1);
+    expect(mid.total).toBe(Math.round(base * mid.raceMult));
+  });
+});
+
+const DP: DirectorParams = {
+  enabled: true, headStartSec: 0.35, maxWarpSec: 0.6, maxRate: 0.12, accel: 0.8, comfortSec: 1, comfortHoldSec: 1.5,
+  closeSec: 0.5, passFightSec: 1.2, farBehindSec: 1.5, settleSec: 5,
+};
+
+describe('race director', () => {
+  it('gives the player a head start', () => {
+    const d = new RaceDirector();
+    expect(d.clock(200, DP)).toBe(0);
+    expect(d.clock(1350, DP)).toBe(1000);
+  });
+  it('surges are bounded and fully paid back by the end of the run (zero-sum)', () => {
+    for (const lead of [2, 0.2, -0.3, -3]) {
+      const d = new RaceDirector();
+      let maxWarp = 0;
+      for (let t = 0; t <= 30000; t += 16) {
+        d.update(16, t, 30000, -lead * 1000, DP);
+        maxWarp = Math.max(maxWarp, Math.abs(d.warpMs));
+      }
+      expect(maxWarp).toBeLessThanOrEqual(600);
+      expect(Math.abs(d.warpMs)).toBeLessThan(30);
+    }
+  });
+  it('reels you in when you are comfortably ahead, eases off when you are far behind', () => {
+    const ahead = new RaceDirector();
+    for (let t = 0; t < 6000; t += 16) ahead.update(16, t, 30000, -2000, DP);
+    expect(ahead.mode).toBe('reel-in');
+    expect(ahead.warpMs).toBeGreaterThan(0);
+    const behind = new RaceDirector();
+    for (let t = 0; t < 6000; t += 16) behind.update(16, t, 30000, 2500, DP);
+    expect(behind.mode).toBe('ease');
+    expect(behind.warpMs).toBeLessThan(0);
   });
 });
 

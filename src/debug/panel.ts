@@ -31,6 +31,7 @@ export function createPanel(game: Game) {
   live.addBinding(game.stats, 'fps', { readonly: true, view: 'graph', min: 0, max: 150 });
   live.addBinding(game.stats, 'gapMs', { readonly: true, format: (v: number) => `${v > 0 ? 'behind' : 'ahead'} ${Math.abs(v / 1000).toFixed(2)}s` });
   live.addBinding(game.stats, 'tension', { readonly: true, view: 'graph', min: -1, max: 1 });
+  live.addBinding(game.stats, 'director', { readonly: true });
   live.addBinding(game.stats, 'ghostWpm', { readonly: true, format: (v: number) => v.toFixed(1) });
   live.addBinding(game.stats, 'wpm', { readonly: true, format: (v: number) => v.toFixed(1) });
   live.addBinding(game.stats, 'baseline', { readonly: true, format: (v: number) => v.toFixed(1) });

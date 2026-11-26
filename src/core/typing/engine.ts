@@ -37,6 +37,8 @@ export interface RunLog {
   rawWpm: number;
   acc: number;
   perfectRate: number;
+  /** How the race went (filled in by whoever owns the ghost): share of the run spent ahead / on fire. */
+  race?: { aheadShare: number; fireShare: number };
 }
 
 export interface EngineOptions {
