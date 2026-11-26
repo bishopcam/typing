@@ -4,7 +4,7 @@
  *
  * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
  */
-export const TUNING_VERSION = 10;
+export const TUNING_VERSION = 11;
 
 const defaults = {
   run: {
@@ -133,7 +133,8 @@ const defaults = {
     blur: 10, // the blurred copy that softens the flame tops
     staysOut: false, // true = a typo while burning puts the fire out for the rest of the round
     relightSec: 1.8, // recovery after a typo (once it's fixed): caret goes blue and drips, then it can relight
-    dripRate: 9, // water drips per second from the caret while recovering
+    dripRate: 1.5, // the occasional drip off the caret while recovering
+    splashDrops: 90, // water droplets thrown up when a typo douses the fire
     coldTint: '#5fb4ff', // caret color while the fire is recovering
     // Fire tiers by lead (seconds ahead): dark red at startSec, then flame, violet, and a blue jet torch.
     tier1Sec: 1.2,

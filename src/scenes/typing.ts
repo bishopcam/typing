@@ -170,6 +170,7 @@ export class TypingScene implements Scene {
     const wasBurning = this.fireOut < 0.5 && this.burnt.size > 0;
     if (!wasBurning) return;
     this.fireOut = 1;
+    this.splash();
     this.game.fire.douse();
     this.game.synth.whoosh();
     this.wasWarm = false;
@@ -248,8 +249,6 @@ export class TypingScene implements Scene {
       ghostPos = this.eng.started ? this.timeline.posAt(this.director.clock(el, T.race)) : 0;
       if (this.eng.started) {
         raw = this.gapAt(el);
-        // the ghost box wobbles the moment you pass it
-        if (this.prevRaw > 0 && raw <= 0) this.view.ghostJuice.up(0.7);
         this.prevRaw = raw;
         if (!this.snapping && this.mode === 'run') {
           this.director.update(dtMs, el, T.run.seconds * 1000, raw, T.race);
@@ -376,10 +375,13 @@ export class TypingScene implements Scene {
       fire.intensity = Math.max(fire.intensity, level);
       fire.tier = Math.max(fire.tier, this.tierFor(lead));
     }
-    // recovering after a typo doused it: the caret goes a cold blue and drips water until it can relight
+    // recovering after a typo doused it: the caret is clearly cold blue (and thicker) until it has dried,
+    // only warming back to white in the last moments; an occasional drip falls off it
+    view.caretWidthMult = 1;
     if (this.fireOut > 0.02 && !this.snapping && !f.staysOut) {
-      const cold = Math.min(1, this.fireOut * 1.4);
+      const cold = Math.min(1, this.fireOut / 0.15);
       view.caretTint = mixColor(0xffffff, hex(f.coldTint), cold);
+      view.caretWidthMult = 1 + 0.8 * cold;
       if (Math.random() < f.dripRate * cold * (dtMs / 1000)) this.drip();
     }
     const ember = fireColor(0.45);
@@ -417,6 +419,28 @@ export class TypingScene implements Scene {
     if (lead < f.tier1Sec) return clamp((lead - f.startSec) / Math.max(0.05, f.tier1Sec - f.startSec), 0, 1);
     if (lead < f.tier2Sec) return 1 + (lead - f.tier1Sec) / Math.max(0.05, f.tier2Sec - f.tier1Sec);
     return 2 + clamp((lead - f.tier2Sec) / Math.max(0.05, f.tier3Sec - f.tier2Sec), 0, 1);
+  }
+
+  /** Dousing: a big burst of water off every burning letter and the caret. */
+  private splash() {
+    const v = this.view;
+    const f = v.fontSize;
+    const pts = v.glyphs.filter((g) => (this.burnt.get(g.wi * 64 + g.ci) ?? 0) > 0.05).map((g) => ({ x: g.x, y: g.y }));
+    pts.push({ x: v.caretX, y: v.caretY });
+    const per = Math.max(3, Math.round(T.fire.splashDrops / pts.length));
+    for (const p of pts) {
+      for (let i = 0; i < per; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+        const sp = 180 + Math.random() * 380;
+        this.drips.spawn({
+          x: p.x + (Math.random() - 0.5) * f * 0.5, y: p.y - f * 0.2,
+          vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life: 0.5 + Math.random() * 0.45, size: 3 + Math.random() * 4,
+          color: Math.random() < 0.3 ? 0xd8f0ff : 0x8fd0ff, colorEnd: 0x2a5a90,
+          gravity: 1300, round: true, stretch: 1.1, holdAlpha: 0.5,
+        });
+      }
+    }
   }
 
   /** A water drip off the caret while the fire recovers. */

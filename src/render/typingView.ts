@@ -79,6 +79,8 @@ export class TypingView {
   ghostOffsetY = 0;
   caretAlpha = 1;
   timerTint: number | null = null;
+  /** Effects can thicken the caret (e.g. while it's cold after a douse). */
+  caretWidthMult = 1;
   /** Wobble on the ghost box (e.g. when you pass it). */
   readonly ghostJuice = new Juice();
 
@@ -311,7 +313,8 @@ export class TypingView {
     const ch = f * 1.15;
     const caretCol = this.caretTint === 0xffffff ? hex(T.text.colCaret) : this.caretTint;
     this.caret.clear();
-    this.caret.rect(this.caretX - T.text.caretWidth / 2, this.caretY - ch / 2, T.text.caretWidth, ch).fill({ color: caretCol, alpha: this.caretAlpha });
+    const cw = T.text.caretWidth * this.caretWidthMult;
+    this.caret.rect(this.caretX - cw / 2, this.caretY - ch / 2, cw, ch).fill({ color: caretCol, alpha: this.caretAlpha });
 
     // ghost box
     this.ghost.clear();

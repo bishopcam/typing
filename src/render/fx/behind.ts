@@ -66,7 +66,7 @@ export class BehindFx {
       }
       if (strain > 0.01 && view.ghostVisible) this.drawTether(view, strain);
       view.ghostTint = mixColor(hex(T.ghost.colBox), red, strain);
-      view.ghostOffsetX = (Math.random() - 0.5) * 2 * shake;
+      view.ghostOffsetX = 0; // the ghost box stays steady (shaking it was distracting)
       view.timerTint = mixColor(hex(T.text.colTimer), red, strain);
     } else {
       view.ghostOffsetX = 0;
