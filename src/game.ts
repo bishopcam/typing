@@ -64,7 +64,7 @@ export class Game {
   current: Scene | null = null;
   currentName = '';
   /** Live numbers for the debug panel. */
-  readonly stats = { fps: 0, gapMs: 0, tension: 0, ghostWpm: 0, baseline: 0, wpm: 0, director: 'cruise' as string };
+  readonly stats = { fps: 0, gapMs: 0, tension: 0, ghostWpm: 0, baseline: 0, wpm: 0, director: 'cruise' as string, particles: 0 };
 
   constructor(
     readonly app: Application,
@@ -87,7 +87,14 @@ export class Game {
     this.scenes.set(name, scene);
   }
 
+  /** Scene-change input guard: see key(). */
+  private switchT = -1e9;
+  private lastKeyT = -1e9;
+  private swallowing = false;
+
   goto(name: string, args?: unknown) {
+    this.switchT = performance.now();
+    this.swallowing = true;
     this.current?.exit();
     if (this.current) this.sceneLayer.removeChild(this.current.root);
     const s = this.scenes.get(name);
@@ -160,8 +167,24 @@ export class Game {
     this.fire.update(dtMs, this.W, this.H);
   }
 
+  /**
+   * Typing runs straight into the next screen (the timer ends mid-word, or a menu word lands while your
+   * fingers are still going), so right after a scene change we drop keys that are part of that same burst:
+   * anything pressed before the switch, and keys arriving less than `burstGapMs` after the previous one.
+   * The first key after a short pause gets through, so a deliberate key is never eaten. No fixed delay.
+   */
   key(k: KeyInput) {
     this.synth.ensure();
+    if (k.kind !== 'escape') {
+      const prev = this.lastKeyT;
+      this.lastKeyT = k.t;
+      if (k.t < this.switchT) return;
+      if (this.swallowing) {
+        const inBurst = k.t - prev < T.input.burstGapMs && k.t - this.switchT < T.input.maxSwallowMs;
+        if (inBurst) return;
+        this.swallowing = false;
+      }
+    }
     this.current?.key(k);
   }
 }

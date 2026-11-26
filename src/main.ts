@@ -4,7 +4,9 @@ import { Application } from 'pixi.js';
 import { createPanel } from './debug/panel';
 import { Game, type KeyInput } from './game';
 import { FONT, GlyphAtlas } from './render/glyphs';
+import { particleStats } from './render/fx/particles';
 import { TallyScene } from './scenes/tally';
+import { FireLabScene } from './scenes/fireLab';
 import { TitleScene } from './scenes/title';
 import { TypingScene } from './scenes/typing';
 import { T, loadTuning } from './tuning';
@@ -28,6 +30,7 @@ async function boot() {
   game.add('title', new TitleScene(game));
   game.add('typing', new TypingScene(game));
   game.add('tally', new TallyScene(game));
+  game.add('firelab', new FireLabScene(game));
   if (import.meta.env.DEV) Object.assign(window, { game, T });
 
   const panel = createPanel(game);
@@ -43,7 +46,9 @@ async function boot() {
       fpsAcc = fpsN = 0;
     }
     game.stats.baseline = game.run?.baselineWpm ?? game.profile.baseline ?? 0;
+    particleStats.live = 0;
     game.update(dt);
+    game.stats.particles = particleStats.live;
   });
 
   window.addEventListener('keydown', (e) => {

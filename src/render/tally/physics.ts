@@ -13,6 +13,8 @@ export interface Body {
   ref: unknown;
   /** Tally clock time at which this letter bursts in mid-air (missed words), if any. */
   popAt?: number;
+  /** This letter burned during the run: it keeps burning lightly while it flies. */
+  lit?: boolean;
   /** 0..1 escalation level of the word this letter came from. */
   heat: number;
   perfect: boolean;

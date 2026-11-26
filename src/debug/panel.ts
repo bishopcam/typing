@@ -13,6 +13,10 @@ const RANGES: Record<string, { min: number; max: number; step?: number }> = {
   'debug.fakeLead': { min: -4, max: 4, step: 0.05 },
   'ghost.speedMult': { min: 0.5, max: 1.5, step: 0.01 },
   'fire.cell': { min: 2, max: 12, step: 1 },
+  'lab.labLevel': { min: 0, max: 1, step: 0.01 },
+  'lab.labTier': { min: 0, max: 3, step: 0.01 },
+  'particles.density': { min: 0, max: 3, step: 0.05 },
+  'particles.max': { min: 100, max: 50000, step: 100 },
   'leash.limitSec': { min: 1, max: 10, step: 0.1 },
   'fire.sharpAlpha': { min: 0, max: 1, step: 0.01 },
   'fire.blur': { min: 0, max: 30, step: 0.5 },
@@ -32,6 +36,7 @@ export function createPanel(game: Game) {
   live.addBinding(game.stats, 'gapMs', { readonly: true, format: (v: number) => `${v > 0 ? 'behind' : 'ahead'} ${Math.abs(v / 1000).toFixed(2)}s` });
   live.addBinding(game.stats, 'tension', { readonly: true, view: 'graph', min: -1, max: 1 });
   live.addBinding(game.stats, 'director', { readonly: true });
+  live.addBinding(game.stats, 'particles', { readonly: true, format: (v: number) => v.toFixed(0) });
   live.addBinding(game.stats, 'ghostWpm', { readonly: true, format: (v: number) => v.toFixed(1) });
   live.addBinding(game.stats, 'wpm', { readonly: true, format: (v: number) => v.toFixed(1) });
   live.addBinding(game.stats, 'baseline', { readonly: true, format: (v: number) => v.toFixed(1) });
@@ -53,6 +58,14 @@ export function createPanel(game: Game) {
     game.resetProfile();
     game.run = null;
     game.goto('title');
+  });
+  actions.addButton({ title: 'fire lab (tune the fire)' }).on('click', () => {
+    game.run = null;
+    game.goto('firelab');
+  });
+  actions.addButton({ title: 'douse fire (in fire lab)' }).on('click', () => {
+    const lab = game.current as unknown as { douse?: () => void };
+    if (game.currentName === 'firelab' && lab.douse) lab.douse();
   });
   actions.addButton({ title: 'title screen' }).on('click', () => {
     game.run = null;

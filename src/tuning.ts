@@ -4,7 +4,7 @@
  *
  * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
  */
-export const TUNING_VERSION = 8;
+export const TUNING_VERSION = 9;
 
 const defaults = {
   run: {
@@ -131,8 +131,15 @@ const defaults = {
     coreHeatMax: 0.85,
     sharpAlpha: 0.55, // the chunky block layer
     blur: 10, // the blurred copy that softens the flame tops
-    staysOut: true, // a typo while burning puts the fire out for the rest of the round
-    relightSec: 0.9, // (only if staysOut is off) how long after fixing the typo until it can burn again
+    staysOut: false, // true = a typo while burning puts the fire out for the rest of the round
+    relightSec: 1.8, // recovery after a typo (once it's fixed): caret goes blue and drips, then it can relight
+    dripRate: 9, // water drips per second from the caret while recovering
+    coldTint: '#5fb4ff', // caret color while the fire is recovering
+    // Fire tiers by lead (seconds ahead): dark red at startSec, then flame, violet, and a blue jet torch.
+    tier1Sec: 1.2,
+    tier2Sec: 1.9,
+    tier3Sec: 2.6,
+    jetSpeed: 1, // a jet burns this much faster (extra steps) at full jet
     flickerOff: 0.12, // chance a seeded block blinks out each step
     drift: 0.35, // sideways wander
     embers: 40, // ember blocks per second at full lead
@@ -193,6 +200,7 @@ const defaults = {
     fasterMult: 2, // each typed "faster" multiplies the tally speed by this
     speedMax: 16,
     rainbowFrom: 0.45,
+    litHeat: 0.4, // letters that burned during the run keep burning this much in flight
     flairMin: 0.3, // share of the escalation a weak run still gets...
     flairCurve: 1.4, // ...ramping to full when one run reaches the level goal
     finalHoldMs: 900,
@@ -224,11 +232,29 @@ const defaults = {
     injectRate: 0,
     doubleRate: 0,
   },
+  /** Scene-change input guard: drop the tail of a typing burst that runs into a new screen. */
+  input: {
+    burstGapMs: 200, // keys closer together than this count as the same burst
+    maxSwallowMs: 900, // never swallow longer than this after a scene change
+  },
+  /** Fire lab (debug screen): open it from the panel's actions. */
+  lab: {
+    labLevel: 0.8, // fire height/brightness 0..1
+    labTier: 1, // 0 ember, 1 flame, 2 violet, 3 jet (fractions blend)
+    labCycle: false, // sweep through all tiers automatically
+    labSound: true,
+  },
+  /** Particle engine (batched ParticleContainer). */
+  particles: {
+    density: 1, // scales every effect's spawn count (0.5 = half, 2 = double)
+    max: 6000, // per-system cap on live particles
+  },
   audio: {
     mute: false,
     master: 0.5,
     keyClicks: false,
-    crackle: 0.035, // very light fire crackle
+    roar: 0.22, // the fire's main sound: a soft push of air
+    crackle: 0.01, // a very sparse crackle on top
     whoosh: 0.22, // fire put out by a typo
     fizzle: 0.05, // sparks/fire dying because you fell back
     tally: true,

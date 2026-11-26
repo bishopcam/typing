@@ -3,27 +3,31 @@ import { T } from '../../tuning';
 import type { GlyphAtlas } from '../glyphs';
 import { BlockParticles } from './particles';
 
-/** Heat (0..1) -> premultiplied RGBA. Dark red -> red -> orange -> yellow -> white core. */
-const STOPS: [number, number, number, number][] = [
-  [0.0, 0, 0, 0],
-  [0.1, 70, 8, 2],
-  [0.22, 150, 22, 6],
-  [0.36, 225, 62, 12],
-  [0.5, 255, 120, 22],
-  [0.64, 255, 178, 40],
-  [0.78, 255, 222, 105],
-  [0.9, 255, 246, 195],
-  [1.0, 255, 255, 240],
+type Stops = [number, number, number, number][];
+
+/**
+ * Fire tiers (heat 0..1 -> color), from a low smoulder to a torch jet:
+ *   0 ember: dark red -> red
+ *   1 flame: red -> orange -> yellow -> white core
+ *   2 violet: magenta/violet with a blue-white core
+ *   3 jet: blue/cyan with a near-white core (a gas-torch burn)
+ * The live palette is blended between neighbouring tiers by `PixelFire.tier` (0..3).
+ */
+const TIERS: Stops[] = [
+  [[0, 0, 0, 0], [0.12, 45, 4, 2], [0.3, 105, 10, 5], [0.55, 170, 22, 8], [0.8, 220, 45, 14], [1, 250, 80, 24]],
+  [[0, 0, 0, 0], [0.1, 70, 8, 2], [0.22, 150, 22, 6], [0.36, 225, 62, 12], [0.5, 255, 120, 22], [0.64, 255, 178, 40], [0.78, 255, 222, 105], [0.9, 255, 246, 195], [1, 255, 255, 240]],
+  [[0, 0, 0, 0], [0.1, 45, 6, 40], [0.25, 120, 20, 95], [0.45, 195, 60, 175], [0.62, 225, 120, 230], [0.78, 185, 160, 255], [0.9, 205, 225, 255], [1, 245, 248, 255]],
+  [[0, 0, 0, 0], [0.1, 8, 12, 55], [0.25, 25, 45, 150], [0.45, 35, 115, 225], [0.62, 55, 195, 235], [0.78, 110, 240, 225], [0.9, 200, 255, 245], [1, 245, 255, 255]],
 ];
 
-function buildLut(): Uint8Array {
+function buildLut(stops: Stops): Uint8Array {
   const lut = new Uint8Array(256 * 4);
   for (let i = 0; i < 256; i++) {
     const h = i / 255;
     let k = 0;
-    while (k < STOPS.length - 2 && STOPS[k + 1][0] < h) k++;
-    const [h0, r0, g0, b0] = STOPS[k];
-    const [h1, r1, g1, b1] = STOPS[k + 1];
+    while (k < stops.length - 2 && stops[k + 1][0] < h) k++;
+    const [h0, r0, g0, b0] = stops[k];
+    const [h1, r1, g1, b1] = stops[k + 1];
     const t = Math.min(1, Math.max(0, (h - h0) / (h1 - h0)));
     const a = Math.min(1, Math.max(0, (h - 0.03) / 0.2));
     const aa = a * a * (3 - 2 * a);
@@ -34,8 +38,22 @@ function buildLut(): Uint8Array {
   }
   return lut;
 }
-const LUT = buildLut();
+const TIER_LUTS = TIERS.map(buildLut);
+/** The live palette, blended for the current tier. */
+const LUT = new Uint8Array(TIER_LUTS[1]);
+let lutTier = 1;
 
+function setLutTier(tier: number) {
+  const t = Math.max(0, Math.min(TIER_LUTS.length - 1, tier));
+  if (Math.abs(t - lutTier) < 0.015) return;
+  lutTier = t;
+  const a = TIER_LUTS[Math.floor(t)];
+  const b = TIER_LUTS[Math.min(TIER_LUTS.length - 1, Math.floor(t) + 1)];
+  const k = t - Math.floor(t);
+  for (let i = 0; i < LUT.length; i++) LUT[i] = a[i] + (b[i] - a[i]) * k;
+}
+
+/** A color from the live fire palette (so embers and sparks match the current tier). */
 export function fireColor(heat: number): number {
   const i = Math.max(0, Math.min(255, Math.round(heat * 255))) * 4;
   const a = LUT[i + 3] / 255 || 1;
@@ -75,6 +93,10 @@ export class PixelFire {
   private dirty = { x0: 1, x1: 0, y0: 1, y1: 0 };
   /** 0..1 this frame; set by whoever feeds the fire. */
   intensity = 0;
+  /** 0..3 palette tier this frame (ember, flame, violet, jet); set by whoever feeds the fire. */
+  tier = 1;
+  /** Smoothed tier actually shown. */
+  tierShown = 1;
 
   constructor() {
     this.blurLayer.filters = [this.blurFilter];
@@ -197,7 +219,11 @@ export class PixelFire {
       this.blurLayer.visible = false;
       return;
     }
-    const stepMs = 1000 / Math.max(10, T.fire.stepHz);
+    // the palette eases toward the requested tier; a jet burns faster (more steps)
+    this.tierShown += (this.tier - this.tierShown) * Math.min(1, dtMs / 250);
+    setLutTier(this.tierShown);
+    const jet = Math.max(0, Math.min(1, this.tierShown - 2));
+    const stepMs = 1000 / Math.max(10, T.fire.stepHz * (1 + T.fire.jetSpeed * jet));
     this.acc = Math.min(this.acc + dtMs, stepMs * 4);
     let stepped = false;
     while (this.acc >= stepMs) {
@@ -212,6 +238,7 @@ export class PixelFire {
       this.upload();
     }
     this.intensity = 0;
+    this.tier = 0;
   }
 
   private step() {
@@ -220,8 +247,10 @@ export class PixelFire {
     const next = this.next;
     const f = T.fire;
     const k = Math.min(1, Math.max(0, this.intensity));
-    const cool = f.coolMin + (f.coolMax - f.coolMin) * k;
-    const drift = f.drift;
+    // the jet tier is a tighter, taller, straighter torch flame
+    const jet = Math.max(0, Math.min(1, this.tierShown - 2));
+    const cool = (f.coolMin + (f.coolMax - f.coolMin) * k) * (1 - 0.35 * jet);
+    const drift = f.drift * (1 - 0.85 * jet);
 
     // region to process: last active region grown by one in every direction, plus seeds
     let x0 = this.minX - 1, x1 = this.maxX + 1, y0 = this.minY - 1, y1 = this.maxY;

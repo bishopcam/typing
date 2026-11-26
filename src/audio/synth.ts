@@ -145,11 +145,64 @@ export class Synth {
     src.start(t, 0, 0.08);
   }
 
+  private roar: { low: BiquadFilterNode; band: BiquadFilterNode; gain: GainNode; hissGain: GainNode } | null = null;
+
+  /**
+   * The fire's main sound: a continuous push of air, not crackle. Filtered noise whose level follows the
+   * fire, with a slow flutter; hotter tiers open up the filter, and the jet tier adds a torch hiss.
+   * Call every frame with level 0..1 (0 fades it out) and the shown tier 0..3.
+   */
+  fireRoar(level: number, tier: number) {
+    const ctx = this.ready();
+    if (!ctx || !this.noise) {
+      if (this.roar && this.ctx) this.roar.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      return;
+    }
+    if (!this.roar) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noise;
+      noise.loop = true;
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 900;
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 380;
+      band.Q.value = 0.6;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const hiss = ctx.createBiquadFilter();
+      hiss.type = 'highpass';
+      hiss.frequency.value = 3200;
+      const hissGain = ctx.createGain();
+      hissGain.gain.value = 0;
+      noise.connect(low);
+      low.connect(band);
+      band.connect(gain);
+      gain.connect(this.master!);
+      noise.connect(hiss);
+      hiss.connect(hissGain);
+      hissGain.connect(this.master!);
+      noise.start();
+      this.roar = { low, band, gain, hissGain };
+    }
+    const t = ctx.currentTime;
+    const r = this.roar;
+    const flutter = 0.82 + 0.18 * Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1) + (Math.random() - 0.5) * 0.08;
+    const vol = T.audio.roar * Math.pow(Math.max(0, level), 1.2) * flutter;
+    r.gain.gain.setTargetAtTime(vol, t, 0.08);
+    const heat = Math.max(0, Math.min(3, tier));
+    r.band.frequency.setTargetAtTime(260 + 120 * heat + 180 * level, t, 0.15);
+    r.low.frequency.setTargetAtTime(700 + 450 * heat, t, 0.15);
+    const jet = Math.max(0, Math.min(1, heat - 2));
+    r.hissGain.gain.setTargetAtTime(T.audio.roar * 0.35 * jet * level, t, 0.1);
+  }
+
   /** Very light fire crackle. Call every frame with 0..1 fire level; it schedules sparse random pops. */
   crackle(level: number, dtSec: number) {
     const ctx = this.ready();
     if (!ctx || !this.noise || level <= 0 || T.audio.crackle <= 0) return;
-    const rate = 4 + 26 * level; // pops per second
+    const rate = 1.5 + 6 * level; // sparse pops per second (the roar carries the fire)
     let n = 0;
     for (let p = rate * dtSec; p > 0; p--) if (Math.random() < Math.min(1, p)) n++;
     for (let i = 0; i < n; i++) {
@@ -209,6 +262,40 @@ export class Synth {
     src.connect(f).connect(g).connect(this.master!);
     src.start(t, Math.random() * 0.3);
     src.stop(t + 0.45);
+  }
+
+  /** A missed word shattering: a short low crunch plus a brittle crack. Rate-limited. */
+  private lastCrunch = 0;
+  crunch() {
+    const ctx = this.ready();
+    if (!ctx || !this.noise || !T.audio.tally) return;
+    const now = performance.now();
+    if (now - this.lastCrunch < 45) return;
+    this.lastCrunch = now;
+    const t = ctx.currentTime;
+    const low = ctx.createBufferSource();
+    low.buffer = this.noise;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const g = ctx.createGain();
+    this.env(g, t, 0.22, 0.002, 0.12);
+    low.connect(lp);
+    lp.connect(g);
+    g.connect(this.master!);
+    low.start(t, Math.random() * 0.3, 0.16);
+    const crack = ctx.createBufferSource();
+    crack.buffer = this.noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 2400;
+    hp.Q.value = 3;
+    const g2 = ctx.createGain();
+    this.env(g2, t, 0.16, 0.001, 0.04);
+    crack.connect(hp);
+    hp.connect(g2);
+    g2.connect(this.master!);
+    crack.start(t, Math.random() * 0.3, 0.06);
   }
 
   /** Little rising blip for menu letters landing. */

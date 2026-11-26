@@ -17,6 +17,8 @@ export interface TallyArgs {
   breakdown: ScoreBreakdown;
   /** The leash snapped and the round ended early. */
   snapped?: boolean;
+  /** Letters (wordIndex*64 + letterIndex) that burned during the run. */
+  burned?: number[];
 }
 
 type Phase = 'launch' | 'merge' | 'race' | 'progress' | 'menu';
@@ -88,7 +90,7 @@ export class TallyScene implements Scene {
     this.cmd = new TypedMenu(game.glyphs, [], game.synth);
     this.cmd.instant = true;
     this.root.addChild(
-      this.splashes.root, this.letters.root, this.chips, this.mult, this.times, this.total, this.triggers,
+      this.splashes.root, this.ring, this.letters.root, this.chips, this.mult, this.times, this.total, this.triggers,
       this.bar, this.levelText, this.targetText, this.outcomeText, this.raceText, this.menu.root, this.popPool.root, this.cmd.root,
     );
   }
@@ -100,6 +102,8 @@ export class TallyScene implements Scene {
     this.next = 0;
     this.clock = 0;
     this.snapped = !!a.snapped;
+    this.burned = new Set(a.burned ?? []);
+    this.shake = 0;
     const t = T.tally;
     this.launchAt = launchSchedule(this.words.length, t.firstGapMs / 1000, t.durationSec, t.minGapMs / 1000, t.maxAccel).map(
       (x) => x + t.startDelayMs / 1000,
@@ -194,8 +198,14 @@ export class TallyScene implements Scene {
     this.phaseT = 0;
   }
 
+  private burned = new Set<number>();
+  private shake = 0;
+  private readonly ring = new Graphics();
+  private rings: { x: number; y: number; t: number }[] = [];
+
   private letterColor(w: WordScore, li: number, heat: number, correct: boolean): number {
-    if (!w.perfect) return correct ? 0x8a8a8a : 0x6e3a38;
+    // missed words read as negative: the wrong letters in the same red as while typing, the rest a dull red-grey
+    if (!w.perfect) return correct ? 0x7a4a48 : hex(T.text.colError);
     const base = hsl(205 - 165 * heat, 0.35 + 0.55 * heat, 0.72);
     const r = clamp((heat - T.tally.rainbowFrom) / (1 - T.tally.rainbowFrom), 0, 1);
     if (r <= 0) return base;
@@ -236,6 +246,7 @@ export class TallyScene implements Scene {
         correct: l.correct,
         ref: w,
         popAt,
+        lit: w.perfect && this.burned.has(w.index * 64 + li),
         heat: this.heatS,
         perfect: w.perfect,
         wordIndex: w.index,
@@ -293,25 +304,45 @@ export class TallyScene implements Scene {
     this.events.push({ at: now + step * (len + 2), fn: totalLand });
   }
 
-  /** A missed word's letter pops: a little shower of blocks, no splash. */
+  /**
+   * A missed word's letter is destroyed: it shatters into red shards and chunks with a ring, so a miss reads
+   * clearly as a loss. (Correct letters of a missed word break more quietly.)
+   */
   private burst(b: Body) {
     const col = this.letterColor(b.ref as WordScore, b.li, b.heat, b.correct);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5;
-      const v = 140 + Math.random() * 180;
+    const bad = !b.correct;
+    const n = bad ? 16 : 8;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.6;
+      const v = (bad ? 220 : 140) + Math.random() * (bad ? 280 : 160);
       this.splashes.drops.spawn({
-        x: b.x,
-        y: b.y,
-        vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v - 60,
-        life: 0.4 + Math.random() * 0.25,
-        size: 4 + Math.random() * 3,
-        color: col,
-        colorEnd: 0x1a1a1a,
-        gravity: 700,
-        snap: 4,
+        x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80,
+        life: 0.45 + Math.random() * 0.35, size: bad ? 4 + Math.random() * 5 : 3 + Math.random() * 3,
+        color: col, colorEnd: 0x200606, gravity: 900, snap: 3, spin: (Math.random() - 0.5) * 20, holdAlpha: 0.4,
       });
     }
+    if (bad) {
+      for (let i = 0; i < 3; i++) {
+        this.splashes.drops.spawn({
+          x: b.x, y: b.y, vx: (Math.random() - 0.5) * 260, vy: -120 - Math.random() * 160,
+          life: 0.9, size: 10 + Math.random() * 5, color: col, colorEnd: 0x300808, gravity: 1300,
+          spin: (Math.random() - 0.5) * 14, holdAlpha: 0.5,
+        });
+      }
+      this.rings.push({ x: b.x, y: b.y, t: 0 });
+    }
+  }
+
+  private drawRings(dt: number) {
+    this.ring.clear();
+    const red = hex(T.text.colError);
+    for (const r of this.rings) {
+      r.t += dt;
+      const k = r.t / 0.3;
+      if (k >= 1) continue;
+      this.ring.circle(r.x, r.y, 8 + 34 * (1 - (1 - k) * (1 - k))).stroke({ width: 3 * (1 - k) + 0.5, color: red, alpha: 1 - k });
+    }
+    this.rings = this.rings.filter((r) => r.t < 0.3);
   }
 
   private runEvents(flushAll = false) {
@@ -423,18 +454,35 @@ export class TallyScene implements Scene {
     if (bursting.length) {
       for (const b of bursting) this.burst(b);
       this.physics.bodies = this.physics.bodies.filter((b) => !bursting.includes(b));
-      this.game.synth.thump(0.1);
+      this.game.synth.crunch();
+      this.shake = Math.min(1, this.shake + 0.5);
     }
     this.splashes.update(sdt);
 
     // draw letters
     const f = t.fontSize;
     this.letters.begin();
+    const fire = this.game.fire;
     for (const b of this.physics.bodies) {
-      const sp = this.letters.get(b.ch, b.x, b.y, f, this.letterColor(b.ref as WordScore, b.li, b.heat, b.correct), 1);
+      // a missed word cracks and trembles just before it shatters
+      const cracking = b.popAt !== undefined && b.popAt - this.clock < 0.18;
+      const jx = cracking ? (Math.random() - 0.5) * 6 : 0;
+      const jy = cracking ? (Math.random() - 0.5) * 6 : 0;
+      let col = this.letterColor(b.ref as WordScore, b.li, b.heat, b.correct);
+      if (b.lit) {
+        // letters that burned during the run are still lightly on fire in flight
+        col = mixColor(col, hex(T.fire.letterTint), 0.5);
+        fire.seedGlyph(this.game.bold, b.ch, b.x, b.y, f, T.tally.litHeat);
+        fire.intensity = Math.max(fire.intensity, T.tally.litHeat * 0.6);
+        fire.tier = Math.max(fire.tier, 1);
+      }
+      const sp = this.letters.get(b.ch, b.x + jx, b.y + jy, f, col, 1);
       sp.rotation = b.a;
     }
     this.letters.end();
+    this.drawRings(sdt);
+    this.shake *= Math.exp(-dt * 10);
+    this.root.position.set((Math.random() - 0.5) * 10 * this.shake, (Math.random() - 0.5) * 10 * this.shake);
     this.drawPops(sdt);
 
     // counters
@@ -444,11 +492,13 @@ export class TallyScene implements Scene {
     if (this.phase === 'merge') this.updateMerge();
     if (this.phase === 'race') this.updateRace();
     if (this.phase === 'progress' || this.phase === 'menu') this.updateProgress(dt);
-    const fire = this.game.fire;
     this.chips.update(dt, fire, this.time);
     this.mult.update(dt, fire, this.time);
     this.total.update(dt, fire, this.time);
-    if (this.total.heat > T.counter.burnFrom) fire.intensity = Math.max(fire.intensity, this.total.heat);
+    if (this.total.heat > T.counter.burnFrom) {
+      fire.intensity = Math.max(fire.intensity, this.total.heat);
+      fire.tier = Math.max(fire.tier, 1 + this.total.heat);
+    }
 
     this.menu.root.visible = this.phase === 'menu';
     if (this.phase === 'menu') {

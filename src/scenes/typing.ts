@@ -11,6 +11,7 @@ import type { Game, KeyInput, Scene } from '../game';
 import { BehindFx, LeashSnap } from '../render/fx/behind';
 import { FlashEffect, type CatchUpInfo } from '../render/fx/catchup';
 import { fireColor } from '../render/fx/pixelFire';
+import { BlockParticles } from '../render/fx/particles';
 import { mixColor } from '../render/glyphs';
 import type { GlyphState } from '../render/typingView';
 import { TypingView } from '../render/typingView';
@@ -50,6 +51,9 @@ export class TypingScene implements Scene {
   private burnt = new Map<number, number>();
   /** 1 right after a typo puts the fire out; relights as it falls back to 0. */
   private fireOut = 0;
+  /** Letters (wi*64+ci) that properly burned this run — they stay lit in the tally. */
+  private everBurned = new Set<number>();
+  private readonly drips = new BlockParticles(500, 'normal');
   /** Sparks or fire were going (so losing them should fizzle). */
   private wasWarm = false;
   private snapping = false;
@@ -60,7 +64,7 @@ export class TypingScene implements Scene {
     this.view = new TypingView(game.glyphs);
     this.behind = new BehindFx(game.glyphs);
     this.snap = new LeashSnap(game.glyphs);
-    this.root.addChild(this.behind.root, this.view.root, this.flash.root, this.snap.root);
+    this.root.addChild(this.behind.root, this.view.root, this.flash.root, this.snap.root, this.drips.root);
   }
 
   enter(args?: unknown) {
@@ -96,6 +100,8 @@ export class TypingScene implements Scene {
     this.lastDebt = [];
     this.burnt.clear();
     this.fireOut = 0;
+    this.everBurned.clear();
+    this.drips.clear();
     this.wasWarm = false;
     this.bot = null;
     this.botPending = null;
@@ -108,6 +114,7 @@ export class TypingScene implements Scene {
   }
 
   exit() {
+    this.game.synth.fireRoar(0, 0);
     this.snap.clear();
     this.root.position.set(0, 0);
   }
@@ -199,6 +206,7 @@ export class TypingScene implements Scene {
   update(dtMs: number, now: number) {
     const game = this.game;
     if (!this.snapping) this.driveBot(now);
+    this.drips.update(dtMs / 1000);
 
     this.eng.update(now);
     if (!this.done && !this.snapping && this.mode === 'run' && this.eng.finished) return this.finishRun(now);
@@ -324,6 +332,7 @@ export class TypingScene implements Scene {
     const pre = live && level <= 0 && this.fireOut < 0.5 ? clamp((lead - f.sparkFromSec) / Math.max(0.05, f.startSec - f.sparkFromSec), 0, 1) : 0;
     if (pre > 0 && Math.random() < f.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
     // sound: a very light crackle while it burns; a soft fizzle if the sparks/fire die because you fell back
+    this.game.synth.fireRoar(level, this.game.fire.tierShown);
     if (level > 0) this.game.synth.crackle(level, dtMs / 1000);
     const warm = level > 0 || pre > 0.35;
     if (this.wasWarm && level <= 0 && pre <= 0 && this.fireOut < 0.5 && !this.done) this.game.synth.fizzle();
@@ -332,7 +341,16 @@ export class TypingScene implements Scene {
     const words = Math.round(lerp(f.wordsMin, f.wordsMax, level));
     const core = lerp(f.coreHeat, f.coreHeatMax, level);
     const decay = halfLifeK(dtMs, 450);
-    if (level > 0) fire.intensity = Math.max(fire.intensity, level);
+    if (level > 0) {
+      fire.intensity = Math.max(fire.intensity, level);
+      fire.tier = Math.max(fire.tier, this.tierFor(lead));
+    }
+    // recovering after a typo doused it: the caret goes a cold blue and drips water until it can relight
+    if (this.fireOut > 0.02 && !this.snapping && !f.staysOut) {
+      const cold = Math.min(1, this.fireOut * 1.4);
+      view.caretTint = mixColor(0xffffff, hex(f.coldTint), cold);
+      if (Math.random() < f.dripRate * cold * (dtMs / 1000)) this.drip();
+    }
     const ember = fireColor(0.45);
     const light = hex(f.letterTint);
 
@@ -342,6 +360,7 @@ export class TypingScene implements Scene {
       const rank = this.eng.wi - g.wi;
       let b = 0;
       if (level > 0 && rank >= 0 && rank < words) b = level * (1 - rank / (words + 0.5));
+      if (b > 0.3) this.everBurned.add(key);
       let nb = this.burnt.get(key) ?? 0;
       nb = b > nb ? b : nb - nb * decay;
       if (nb < 0.01) {
@@ -359,6 +378,33 @@ export class TypingScene implements Scene {
         g.color = mixColor(g.color, ember, nb * 0.6);
       }
     }
+  }
+
+  /** Fire tier from lead: 0 dark red (just lit) -> 1 flame -> 2 violet -> 3 blue jet. */
+  private tierFor(lead: number): number {
+    const f = T.fire;
+    if (lead < f.tier1Sec) return clamp((lead - f.startSec) / Math.max(0.05, f.tier1Sec - f.startSec), 0, 1);
+    if (lead < f.tier2Sec) return 1 + (lead - f.tier1Sec) / Math.max(0.05, f.tier2Sec - f.tier1Sec);
+    return 2 + clamp((lead - f.tier2Sec) / Math.max(0.05, f.tier3Sec - f.tier2Sec), 0, 1);
+  }
+
+  /** A water drip off the caret while the fire recovers. */
+  private drip() {
+    const v = this.view;
+    this.drips.spawn({
+      x: v.caretX + (Math.random() - 0.5) * 3,
+      y: v.caretY + v.fontSize * 0.55,
+      vx: (Math.random() - 0.5) * 12,
+      vy: 20 + Math.random() * 40,
+      life: 0.55 + Math.random() * 0.35,
+      size: 3 + Math.random() * 2.5,
+      color: 0x8fd0ff,
+      colorEnd: 0x2a5a90,
+      gravity: 900,
+      round: true,
+      stretch: 0.8,
+      holdAlpha: 0.6,
+    });
   }
 
   /** One spark popping off a recently typed letter. */
@@ -397,7 +443,8 @@ export class TypingScene implements Scene {
       this.game.profile.record({ wpm: log.wpm, acc: log.acc, perfectRate: log.perfectRate, t: Date.now(), kind: 'run' }, T.profile);
       this.game.saveProfile();
     }
-    this.game.goto('tally', { log, breakdown, snapped: this.snapped });
+    this.game.synth.fireRoar(0, 0);
+    this.game.goto('tally', { log, breakdown, snapped: this.snapped, burned: [...this.everBurned] });
   }
 
   private finishIntro(now: number) {
