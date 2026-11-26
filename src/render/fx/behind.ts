@@ -17,13 +17,16 @@ export class BehindFx {
   private readonly pool: GlyphPool;
   private readonly blur = new BlurFilter({ strength: 4, quality: 2 });
   private readonly tether = new Graphics();
+  private readonly coneBlur = new BlurFilter({ strength: 6, quality: 3 });
   private time = 0;
 
   constructor(private readonly atlas: GlyphAtlas) {
     this.pool = new GlyphPool(atlas);
     this.glow.addChild(this.pool.root);
     this.glow.filters = [this.blur];
-    this.root.addChild(this.glow, this.tether);
+    this.tether.filters = [this.coneBlur];
+    this.tether.blendMode = 'add';
+    this.root.addChild(this.tether, this.glow);
   }
 
   /** Edits glyphs in place and draws glow/smear/tether. Returns the debt-zone glyphs. */
@@ -75,34 +78,53 @@ export class BehindFx {
     return debt;
   }
 
+  /**
+   * The taut band: two blurred red cones, one above and one below the text, with their tips at your caret
+   * opening out toward the ghost. They grow and flicker hard as you approach the leash limit.
+   */
   private drawTether(view: TypingView, strain: number) {
     const L = T.leash;
     const f = view.fontSize;
-    const yo = f * 0.66;
-    const width = 2.4 - 1.6 * strain; // thins as it stretches
-    const amp = (1 + 2.5 * strain) * (0.5 + 0.5 * Math.sin(this.time * 9));
+    const peak = Math.pow(strain, L.conePeak); // stays modest, then spikes near the limit
+    const flick = 1 + 0.18 * peak * Math.sin(this.time * 38) + 0.1 * peak * Math.sin(this.time * 91);
+    const h = view.rowH * (0.1 + L.coneHeight * peak) * flick;
     const col = hex(L.colTether);
-    const alpha = L.tetherAlpha * clamp(strain * 1.5, 0, 1);
-    const seg = (x1: number, x2: number, y: number) => {
-      const n = Math.max(2, Math.round(Math.abs(x2 - x1) / 6));
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        const x = x1 + (x2 - x1) * t;
-        const yy = y + yo + Math.sin(t * Math.PI) * Math.sin(this.time * 55 + t * 9) * amp;
-        if (i === 0) this.tether.moveTo(x, yy);
-        else this.tether.lineTo(x, yy);
+    const alpha = L.tetherAlpha * clamp(0.25 + peak, 0, 1);
+    const edge = f * 0.62;
+    const cone = (x1: number, x2: number, y: number, tipAtStart: boolean) => {
+      for (const dir of [-1, 1]) {
+        const base = y + dir * edge;
+        const n = Math.max(3, Math.round(Math.abs(x2 - x1) / 8));
+        const pts: number[] = [x1, base];
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          const open = tipAtStart ? t : 1 - t;
+          const wob = Math.sin(this.time * 47 + t * 11 + dir) * peak * f * 0.12;
+          pts.push(x1 + (x2 - x1) * t, base + dir * (h * Math.pow(open, 1.25) + wob));
+        }
+        pts.push(x2, base);
+        // a soft outer layer and a denser core
+        this.tether.poly(pts).fill({ color: col, alpha: alpha * 0.55 });
+        const core: number[] = [x1, base];
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          const open = tipAtStart ? t : 1 - t;
+          core.push(x1 + (x2 - x1) * t, base + dir * h * 0.45 * Math.pow(open, 1.25));
+        }
+        core.push(x2, base);
+        this.tether.poly(core).fill({ color: col, alpha });
       }
-      this.tether.stroke({ width, color: col, alpha });
     };
     const cx = view.caretX;
     const cy = view.caretY;
     const gx = view.ghostX;
     const gy = view.ghostY;
-    if (Math.abs(cy - gy) < view.rowH * 0.5) seg(cx, gx, cy);
+    if (Math.abs(cy - gy) < view.rowH * 0.5) cone(cx, gx, cy, true);
     else {
-      seg(cx, view.x0 + view.cols * view.adv, cy);
-      seg(view.x0, gx, gy);
+      cone(cx, view.x0 + view.cols * view.adv, cy, true);
+      cone(view.x0, gx, gy, true);
     }
+    this.coneBlur.strength = 4 + 10 * peak;
   }
 }
 

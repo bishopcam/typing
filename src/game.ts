@@ -1,6 +1,7 @@
 import { Application, Container } from 'pixi.js';
 import words200 from './data/words/english-200.json';
 import words500 from './data/words/english-500.json';
+import hemingwaySnippets from './data/words/hemingway-snippets.json';
 import rare from './data/words/rare.json';
 import { Synth } from './audio/synth';
 import { RunState } from './core/level/level';
@@ -8,7 +9,7 @@ import { SkillProfile } from './core/pace/profile';
 import { defaultRules } from './core/scoring/rules';
 import { expectedRunScore } from './core/sim/expected';
 import { doubleLetter, injectWords } from './core/words/modifiers';
-import { FrequencySource, type WordSource } from './core/words/source';
+import { FrequencySource, SnippetSource, type WordSource } from './core/words/source';
 import { GlyphAtlas } from './render/glyphs';
 import { PixelFire } from './render/fx/pixelFire';
 import { loadJSON, removeKey, saveJSON } from './storage';
@@ -29,9 +30,26 @@ export interface Scene {
   key(k: KeyInput): void;
 }
 
-export const WORD_LISTS: Record<string, readonly string[]> = {
-  'english-200': words200,
-  'english-500': words500,
+export interface WordBank {
+  /** Fresh source of words for one run. */
+  make(): WordSource;
+  /** Every distinct word in the bank (intro passage, difficulty weights). */
+  words: readonly string[];
+}
+
+const listBank = (list: readonly string[]): WordBank => ({ make: () => new FrequencySource(list), words: list });
+
+/**
+ * Short passages from Hemingway's US public-domain books (The Sun Also Rises, In Our Time, Men Without
+ * Women, A Farewell to Arms), lowercased with punctuation removed. Built by `npm run snippets`.
+ */
+const snippets: string[] = Object.values(hemingwaySnippets as Record<string, string[]>).flat();
+const snippetWords = [...new Set(snippets.flatMap((s) => s.split(' ')))];
+
+export const WORD_BANKS: Record<string, WordBank> = {
+  'english-200': listBank(words200),
+  'english-500': listBank(words500),
+  hemingway: { make: () => new SnippetSource(snippets), words: snippetWords },
 };
 
 /** Shared services + scene switching. */
@@ -82,14 +100,18 @@ export class Game {
 
   /** The word source for a run: base list + any test modifiers from the panel. */
   makeSource(): WordSource {
-    let src: WordSource = new FrequencySource(WORD_LISTS[T.run.wordList] ?? words200);
+    let src: WordSource = this.bank().make();
     src = injectWords(src, rare, () => T.modifiers.injectRate);
     src = doubleLetter(src, () => T.modifiers.doubleRate);
     return src;
   }
 
+  bank(): WordBank {
+    return WORD_BANKS[T.run.wordList] ?? WORD_BANKS['english-200'];
+  }
+
   baseList(): readonly string[] {
-    return WORD_LISTS[T.run.wordList] ?? words200;
+    return this.bank().words;
   }
 
   saveProfile() {
@@ -109,10 +131,10 @@ export class Game {
   }
 
   expectedScore(baseline: number): number {
-    const list = this.baseList();
+    const bank = this.bank();
     return expectedRunScore({
-      makeSource: () => new FrequencySource(list),
-      avgWordLen: new FrequencySource(list).avgLength,
+      makeSource: () => bank.make(),
+      avgWordLen: bank.make().avgLength,
       seconds: T.run.seconds,
       baselineWpm: baseline,
       perfectRate: T.level.personalAccuracy ? this.profile.perfectRate(T.profile) : T.profile.defaultPerfectRate,

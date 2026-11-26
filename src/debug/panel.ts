@@ -3,7 +3,7 @@ import type { Game } from '../game';
 import { T, exportTuning, importTuning, resetTuning, saveTuning } from '../tuning';
 
 const OPTIONS: Record<string, Record<string, unknown>> = {
-  'run.wordList': { 'english-200': 'english-200', 'english-500': 'english-500' },
+  'run.wordList': { 'english-200': 'english-200', 'english-500': 'english-500', hemingway: 'hemingway' },
   'catchup.preset': { flash: 'flash', none: 'none' },
 };
 

@@ -11,6 +11,8 @@ export interface Body {
   li: number;
   correct: boolean;
   ref: unknown;
+  /** Tally clock time at which this letter bursts in mid-air (missed words), if any. */
+  popAt?: number;
   /** 0..1 escalation level of the word this letter came from. */
   heat: number;
   perfect: boolean;

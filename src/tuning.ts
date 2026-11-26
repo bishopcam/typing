@@ -4,12 +4,12 @@
  *
  * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
  */
-export const TUNING_VERSION = 2;
+export const TUNING_VERSION = 7;
 
 const defaults = {
   run: {
     seconds: 30,
-    wordList: 'english-200' as 'english-200' | 'english-500',
+    wordList: 'english-200' as 'english-200' | 'english-500' | 'hemingway',
     /** Monkeytype freedom mode: backspace into any previous word, not just wrong ones. */
     freedom: false,
   },
@@ -87,10 +87,12 @@ const defaults = {
   leash: {
     enabled: true,
     limitSec: 4,
-    strainFrom: 0.45, // fraction of the limit where the strain starts showing
-    jitter: 2.5, // px of shake on the debt letters at full strain
-    tetherAlpha: 0.85,
-    dimOthers: 0.6, // how much everything outside the band dims at full strain
+    strainFrom: 0.3, // fraction of the limit where the strain starts showing
+    jitter: 4, // px of shake on the debt letters at full strain
+    tetherAlpha: 0.75,
+    coneHeight: 1.6, // × row height, how tall the blurred cones get at the limit
+    conePeak: 1.8, // >1 = stays modest then spikes hard near the limit
+    dimOthers: 0.7, // how much everything outside the band dims at full strain
     snapMs: 750, // snap animation before the round ends
     colTether: '#ff3b30',
   },
@@ -98,7 +100,11 @@ const defaults = {
     enabled: true,
     cell: 4, // px per fire block
     stepHz: 60,
-    startAhead: 0.12, // ahead-tension where burning starts
+    // Lead (seconds ahead of the ghost, smoothed) that drives the fire:
+    sparkFromSec: 0.25, // sparse sparks start popping off your letters...
+    startSec: 0.7, // ...the real fire lights here...
+    fullSec: 1.8, // ...and is at full height/brightness here
+    sparkRate: 10, // sparks per second just before the fire lights
     coolMin: 0.22, // cooling at the start of burning (short flames)
     coolMax: 0.05, // cooling at full lead (tall flames)
     wordsMin: 1,
@@ -110,7 +116,8 @@ const defaults = {
     coreHeatMax: 0.85,
     sharpAlpha: 0.55, // the chunky block layer
     blur: 10, // the blurred copy that softens the flame tops
-    relightSec: 0.9, // after a typo puts the fire out, how long until it can burn again
+    staysOut: true, // a typo while burning puts the fire out for the rest of the round
+    relightSec: 0.9, // (only if staysOut is off) how long after fixing the typo until it can burn again
     flickerOff: 0.12, // chance a seeded block blinks out each step
     drift: 0.35, // sideways wander
     embers: 40, // ember blocks per second at full lead
@@ -134,13 +141,17 @@ const defaults = {
     fontSize: 40,
     startDelayMs: 450,
     // Launches start slow enough to follow the first word, then accelerate so any run takes ~durationSec.
-    durationSec: 4.2,
-    firstGapMs: 620,
+    // Deliberately on the slow side: type "faster" to speed it up, "skip" to jump to the score.
+    durationSec: 12,
+    firstGapMs: 2000, // room to watch the first word score letter by letter
+    beatShare: 0.75, // share of a word's launch gap spent playing out its scoring beats
+    beatMaxMs: 260, // slowest beat (letter pop) in the scoring sequence
+    popMinMs: 22, // below this per-beat time, words score instantly with no number pops
     minGapMs: 14,
     maxAccel: 0.97, // gap ratio between launches is at most this (always speeds up a little)
-    timeScaleStart: 0.7, // physics in slow motion for the first word
-    timeScaleEnd: 1.2,
-    timeScaleHot: 2.0, // end speed for a hot run
+    timeScaleStart: 0.6, // physics in slow motion for the first word
+    timeScaleEnd: 1.0,
+    timeScaleHot: 1.5, // end speed for a hot run
     gravity: 2.1, // × screen height per s²
     launchVx: 0.55, // × screen width per s
     launchVy: 1.25, // × screen height per s
@@ -154,8 +165,11 @@ const defaults = {
     rippleMs: 320,
     splashMaxScale: 2.5,
     countOnExit: false,
-    skipSpeed: 4,
+    fasterMult: 2, // each typed "faster" multiplies the tally speed by this
+    speedMax: 16,
     rainbowFrom: 0.45,
+    flairMin: 0.3, // share of the escalation a weak run still gets...
+    flairCurve: 1.4, // ...ramping to full when one run reaches the level goal
     finalHoldMs: 900,
   },
   counter: {
@@ -189,6 +203,9 @@ const defaults = {
     mute: false,
     master: 0.5,
     keyClicks: false,
+    crackle: 0.035, // very light fire crackle
+    whoosh: 0.22, // fire put out by a typo
+    fizzle: 0.05, // sparks/fire dying because you fell back
     tally: true,
   },
   debug: {

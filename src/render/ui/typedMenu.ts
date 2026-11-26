@@ -21,6 +21,8 @@ interface Flyer {
   spin: number;
   landed: boolean;
   hit: boolean; // true = flying to an item letter, false = dud falling away
+  item: number; // which item it's flying to
+  ci: number; // which letter of that item
   vx: number;
   vy: number;
   x: number;
@@ -55,6 +57,11 @@ export class TypedMenu {
   cx = 0;
   fontSize = 32;
   enabled = true;
+  /**
+   * Instant mode (in-game commands): the item fires the moment you submit and you can keep typing;
+   * the flying word is just the flourish, and the item lights up briefly when it lands.
+   */
+  instant = false;
 
   constructor(
     private readonly atlas: GlyphAtlas,
@@ -118,20 +125,23 @@ export class TypedMenu {
     const idx = this.items.findIndex((it) => it.label === buf);
     const stagger = T.menu.stagger / 1000;
     if (idx >= 0) {
-      this.selected = idx;
-      this.selectT = 0;
+      if (!this.instant) {
+        this.selected = idx;
+        this.selectT = 0;
+      }
       [...buf].forEach((ch, ci) => {
         this.flyers.push({
           ch, x0: this.inputX(ci, buf.length), y0: this.inputY, x1: this.itemX(idx, ci), y1: this.itemY,
-          t: -ci * stagger, spin: 0, landed: false, hit: true, vx: 0, vy: 0, x: 0, y: 0,
+          t: -ci * stagger, spin: 0, landed: false, hit: true, vx: 0, vy: 0, x: 0, y: 0, item: idx, ci,
         });
       });
+      if (this.instant) this.items[idx].onSelect();
     } else {
       [...buf].forEach((ch, ci) => {
         const x = this.inputX(ci, buf.length);
         this.flyers.push({
           ch, x0: x, y0: this.inputY, x1: x, y1: this.inputY, t: -ci * stagger * 0.5, spin: (Math.random() - 0.5) * 8,
-          landed: false, hit: false, vx: (Math.random() - 0.5) * 120, vy: -220 - Math.random() * 120, x, y: this.inputY,
+          landed: false, hit: false, vx: (Math.random() - 0.5) * 120, vy: -220 - Math.random() * 120, x, y: this.inputY, item: -1, ci,
         });
       });
     }
@@ -152,7 +162,7 @@ export class TypedMenu {
       const match = it.label.startsWith(this.buffer) && this.buffer.length > 0;
       [...it.label].forEach((ch, ci) => {
         let col = colDim;
-        if (ci < this.filled[i]) col = colLit;
+        if (ci < this.filled[i] || this.pops[i][ci] > 0.05) col = colLit;
         else if (match && ci < this.buffer.length) col = colHint;
         const pop = this.pops[i][ci];
         if (pop > 0) this.pops[i][ci] = Math.max(0, pop - dt * 4);
@@ -183,9 +193,9 @@ export class TypedMenu {
         const k = fl.t / flight;
         if (k >= 1 && !fl.landed) {
           fl.landed = true;
-          const ci = this.flyers.filter((q) => q.hit).indexOf(fl);
-          this.filled[this.selected] = Math.max(this.filled[this.selected], ci + 1);
-          this.pops[this.selected][ci] = 1;
+          const ci = fl.ci;
+          if (!this.instant) this.filled[fl.item] = Math.max(this.filled[fl.item], ci + 1);
+          if (this.pops[fl.item]) this.pops[fl.item][ci] = 1;
           if (ci === 0) {
             this.synth?.blip(4);
             this.synth?.thump(0.12);
@@ -213,7 +223,7 @@ export class TypedMenu {
         sp.rotation = fl.spin * fl.t;
       }
     }
-    this.flyers = this.flyers.filter((fl) => fl.hit || fl.t < 1);
+    this.flyers = this.flyers.filter((fl) => (fl.hit ? !(this.instant && fl.landed) : fl.t < 1));
     this.pool.end();
     this.sparks.update(dt);
 

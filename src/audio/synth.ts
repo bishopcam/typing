@@ -145,6 +145,72 @@ export class Synth {
     src.start(t, 0, 0.08);
   }
 
+  /** Very light fire crackle. Call every frame with 0..1 fire level; it schedules sparse random pops. */
+  crackle(level: number, dtSec: number) {
+    const ctx = this.ready();
+    if (!ctx || !this.noise || level <= 0 || T.audio.crackle <= 0) return;
+    const rate = 4 + 26 * level; // pops per second
+    let n = 0;
+    for (let p = rate * dtSec; p > 0; p--) if (Math.random() < Math.min(1, p)) n++;
+    for (let i = 0; i < n; i++) {
+      const t = ctx.currentTime + Math.random() * dtSec;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1500 + Math.random() * 4500;
+      f.Q.value = 2 + Math.random() * 4;
+      const g = ctx.createGain();
+      const big = Math.random() < 0.12;
+      this.env(g, t, T.audio.crackle * (big ? 2.2 : 0.5 + Math.random() * 0.8) * (0.4 + 0.6 * level), 0.0008, big ? 0.03 : 0.008 + Math.random() * 0.012);
+      src.connect(f).connect(g).connect(this.master!);
+      src.start(t, Math.random() * 0.45, 0.05);
+    }
+  }
+
+  /** The fire being put out: a filtered-noise whoosh sweeping down. */
+  whoosh() {
+    const ctx = this.ready();
+    if (!ctx || !this.noise) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.9;
+    f.frequency.setValueAtTime(2600, t);
+    f.frequency.exponentialRampToValueAtTime(260, t + 0.55);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, T.audio.whoosh), t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t);
+    src.stop(t + 0.65);
+  }
+
+  /** Sparks / fire dying because you fell back: a much lighter hissing fizzle. */
+  fizzle() {
+    const ctx = this.ready();
+    if (!ctx || !this.noise) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.setValueAtTime(5000, t);
+    f.frequency.exponentialRampToValueAtTime(2200, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, T.audio.fizzle), t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t, Math.random() * 0.3);
+    src.stop(t + 0.45);
+  }
+
   /** Little rising blip for menu letters landing. */
   blip(i: number) {
     this.tick(i * 2, 0.1);

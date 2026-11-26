@@ -47,10 +47,20 @@ export class TallyScene implements Scene {
   private next = 0;
   private clock = 0;
   private launchAt: number[] = [];
+  /** Timed scoring beats (tally clock): letters popping chips, mult landing, total adding. */
+  private events: { at: number; fn: () => void }[] = [];
+  private pops: { text: string; x: number; y: number; t: number; life: number; color: number; size: number }[] = [];
+  private readonly popPool: GlyphPool;
   private snapped = false;
   private lastLaunch = 0;
   private heatS = 0;
+  /** 0..1, how much of the escalation this run earns (from how close it got to the level goal). */
+  private flair = 1;
+  private goalFrac = 1;
+  /** Speed multiplier; each typed "faster" multiplies it. */
   private speed = 1;
+  /** Typed commands during the tally: "faster" and "skip". */
+  private readonly cmd: TypedMenu;
   private acc = 0;
   private phase: Phase = 'launch';
   private phaseT = 0;
@@ -62,6 +72,7 @@ export class TallyScene implements Scene {
 
   constructor(private readonly game: Game) {
     this.letters = new GlyphPool(game.bold);
+    this.popPool = new GlyphPool(game.bold);
     this.chips = new ReelCounter(game.bold, { fontSize: 44, color: hex(T.counter.colChips), decimals: 0 });
     this.mult = new ReelCounter(game.bold, { fontSize: 44, color: hex(T.counter.colMult), decimals: 2 });
     this.total = new ReelCounter(game.bold, { fontSize: 60, color: hex(T.counter.colTotal), decimals: 0 });
@@ -71,9 +82,11 @@ export class TallyScene implements Scene {
     this.targetText = new GlyphText(game.glyphs);
     this.outcomeText = new GlyphText(game.glyphs);
     this.menu = new TypedMenu(game.glyphs, [], game.synth);
+    this.cmd = new TypedMenu(game.glyphs, [], game.synth);
+    this.cmd.instant = true;
     this.root.addChild(
       this.splashes.root, this.letters.root, this.chips, this.mult, this.times, this.total, this.triggers,
-      this.bar, this.levelText, this.targetText, this.outcomeText, this.menu.root,
+      this.bar, this.levelText, this.targetText, this.outcomeText, this.menu.root, this.popPool.root, this.cmd.root,
     );
   }
 
@@ -91,12 +104,15 @@ export class TallyScene implements Scene {
     this.lastLaunch = 0;
     this.heatS = 0;
     this.speed = 1;
+    this.armCommands();
     this.acc = 0;
     this.phase = 'launch';
     this.phaseT = 0;
     this.physics.clear();
     this.splashes.clear();
     this.wordHeat.clear();
+    this.events = [];
+    this.pops = [];
     this.chips.snapTo(0);
     this.mult.snapTo(0);
     this.total.snapTo(0);
@@ -119,6 +135,10 @@ export class TallyScene implements Scene {
     const run = this.game.run;
     this.levelBefore = run?.levelScore ?? 0;
     this.outcome = run ? run.addScore(this.breakdown.total) : 'continue';
+    // Flair scales with how close this one run got to the level goal: clear it in one and you get the
+    // full show; a modest run keeps a little sparkle.
+    this.goalFrac = run ? this.breakdown.total / Math.max(1, run.target()) : 1;
+    this.flair = clamp(T.tally.flairMin + (1 - T.tally.flairMin) * Math.pow(clamp(this.goalFrac, 0, 1), T.tally.flairCurve), 0, 1);
   }
 
   exit() {
@@ -141,8 +161,32 @@ export class TallyScene implements Scene {
       this.game.goto('title');
       return;
     }
-    // any key fast-forwards
-    this.speed = Math.min(64, this.speed * T.tally.skipSpeed);
+    if (this.phase === 'launch') this.cmd.key(k);
+  }
+
+  /** Typed commands: "faster" multiplies the tally speed (stackable), "skip" jumps to the score. */
+  private armCommands() {
+    this.cmd.setItems([
+      {
+        label: 'faster',
+        onSelect: () => {
+          this.speed = Math.min(T.tally.speedMax, this.speed * T.tally.fasterMult);
+        },
+      },
+      { label: 'skip', onSelect: () => this.skip() },
+    ]);
+  }
+
+  /** Skip straight to the numeric score. */
+  private skip() {
+    this.next = this.words.length;
+    this.events = [];
+    this.pops = [];
+    this.physics.clear();
+    this.splashes.clear();
+    this.total.target = this.breakdown.total;
+    this.phase = 'merge';
+    this.phaseT = 0;
   }
 
   private letterColor(w: WordScore, li: number, heat: number, correct: boolean): number {
@@ -153,30 +197,40 @@ export class TallyScene implements Scene {
     return mixColor(base, hsl(this.time * 260 + li * 38 + w.index * 23, 0.95, 0.64), r);
   }
 
-  private launch(w: WordScore) {
+  private pop(text: string, x: number, y: number, color: number, size: number) {
+    this.pops.push({ text, x, y, t: 0, life: 0.75, color, size });
+  }
+
+  /** `gap` = tally-clock seconds until the next launch; decides how slowly this word's scoring plays out. */
+  private launch(w: WordScore, gap: number) {
     const { W, H } = this.game;
     const t = T.tally;
     const f = t.fontSize;
     const adv = this.game.bold.adv * f;
     const x0 = W * (0.04 + Math.random() * 0.1);
     const y0 = H * 0.86;
-    const vx = t.launchVx * W * (0.75 + Math.random() * 0.5);
-    const vy = -t.launchVy * H * (0.88 + Math.random() * 0.24);
-    this.heatS += (w.heat - this.heatS) * 0.35;
+    // missed words shoot almost straight up and burst at the top instead of arcing across
+    const missed = !w.perfect;
+    const vx = missed ? (Math.random() - 0.3) * 0.06 * W : t.launchVx * W * (0.75 + Math.random() * 0.5);
+    const vy = -t.launchVy * H * (missed ? 0.82 + Math.random() * 0.12 : 0.88 + Math.random() * 0.24);
+    const popAt = missed ? this.clock + (Math.abs(vy) / (t.gravity * H)) * 0.92 : undefined;
+    const bodies: Body[] = [];
+    this.heatS += (w.heat * this.flair - this.heatS) * 0.35;
     this.wordHeat.set(w.index, this.heatS);
     w.letters.forEach((l, li) => {
       const body: Body = {
         id: this.bodyId++,
         x: x0 + li * adv,
         y: y0,
-        vx: vx + li * 14 + (Math.random() - 0.5) * t.spread,
-        vy: vy + (Math.random() - 0.5) * t.spread * 0.6,
+        vx: vx + (missed ? 0 : li * 14) + (Math.random() - 0.5) * t.spread * (missed ? 0.3 : 1),
+        vy: vy + (Math.random() - 0.5) * t.spread * (missed ? 0.15 : 0.6),
         a: 0,
         va: (Math.random() - 0.5) * t.spin,
         r: t.radius * f,
         li,
         correct: l.correct,
         ref: w,
+        popAt,
         heat: this.heatS,
         perfect: w.perfect,
         wordIndex: w.index,
@@ -184,17 +238,101 @@ export class TallyScene implements Scene {
         alive: true,
       };
       this.physics.add(body);
+      bodies.push(body);
     });
-    this.chips.target = w.chips;
-    this.chips.punch();
-    this.mult.target = w.mult;
-    this.mult.punch();
-    if (!t.countOnExit) {
-      this.total.target += w.score;
-      this.total.punch(0.12 + 0.2 * this.heatS);
+
+    // The scoring plays out letter by letter: each letter pops its chips, then the mult lands, then the
+    // word's score drops into the total. Early words get room to breathe; later ones compress to instant.
+    const len = w.letters.length;
+    const step = clamp((gap * t.beatShare) / (len + 2), 0, t.beatMaxMs / 1000);
+    const readable = step >= t.popMinMs / 1000;
+    const now = this.clock;
+    const label = w.triggers.map((x) => x.label).join('  ') || (w.partial ? 'UNFINISHED' : 'MISSED');
+    const multLand = () => {
+      this.mult.target = w.mult;
+      this.mult.punch();
+      this.triggers.set(label, 13, hex('#6a6a6a'), 0.5);
+      if (readable) this.game.synth.tick(this.heatS * 12 + 7, 0.14);
+    };
+    const totalLand = () => {
+      if (!t.countOnExit) {
+        this.total.target += w.score;
+        this.total.punch(0.12 + 0.2 * this.heatS);
+      }
+    };
+    if (!readable) {
+      this.chips.target = w.chips;
+      this.chips.punch();
+      multLand();
+      totalLand();
+      this.game.synth.tick(this.heatS * 12 + Math.min(w.streak, 12) * 0.25, w.perfect ? 0.16 : 0.08);
+      return;
     }
-    this.triggers.set(w.triggers.map((x) => x.label).join('  ') || (w.partial ? 'UNFINISHED' : 'MISSED'), 13, hex('#6a6a6a'), 0.5);
-    this.game.synth.tick(this.heatS * 12 + Math.min(w.streak, 12) * 0.25, w.perfect ? 0.16 : 0.08);
+    this.chips.snapTo(0);
+    this.mult.snapTo(1);
+    this.triggers.set('', 13, 0xffffff);
+    const chipCol = hex(T.counter.colChips);
+    w.letters.forEach((l, li) => {
+      this.events.push({
+        at: now + step * (li + 1),
+        fn: () => {
+          const b = bodies[li];
+          this.chips.target += l.chips;
+          this.chips.punch(0.18);
+          if (b) this.pop(l.chips > 0 ? `+${l.chips}` : '0', b.x, b.y - f * 0.7, l.chips > 0 ? chipCol : 0x5a5a5a, f * 0.7);
+          this.game.synth.tick(this.heatS * 12 + li * 1.5, l.chips > 0 ? 0.12 : 0.05);
+        },
+      });
+    });
+    this.events.push({ at: now + step * (len + 1), fn: multLand });
+    this.events.push({ at: now + step * (len + 2), fn: totalLand });
+  }
+
+  /** A missed word's letter pops: a little shower of blocks, no splash. */
+  private burst(b: Body) {
+    const col = this.letterColor(b.ref as WordScore, b.li, b.heat, b.correct);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5;
+      const v = 140 + Math.random() * 180;
+      this.splashes.drops.spawn({
+        x: b.x,
+        y: b.y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v - 60,
+        life: 0.4 + Math.random() * 0.25,
+        size: 4 + Math.random() * 3,
+        color: col,
+        colorEnd: 0x1a1a1a,
+        gravity: 700,
+        snap: 4,
+      });
+    }
+  }
+
+  private runEvents(flushAll = false) {
+    if (!this.events.length) return;
+    const due = this.events.filter((e) => flushAll || this.clock >= e.at);
+    if (!due.length) return;
+    this.events = this.events.filter((e) => !due.includes(e));
+    due.sort((a, b) => a.at - b.at).forEach((e) => e.fn());
+  }
+
+  private drawPops(dt: number) {
+    this.popPool.begin();
+    for (const p of this.pops) {
+      p.t += dt;
+      const k = p.t / p.life;
+      if (k >= 1) continue;
+      const pop = k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - Math.min(0.2, (k - 0.15) * 0.6);
+      const adv = this.game.bold.adv * p.size;
+      const y = p.y - 46 * (1 - Math.pow(1 - k, 2));
+      [...p.text].forEach((ch, i) => {
+        const sp = this.popPool.get(ch, p.x + (i - (p.text.length - 1) / 2) * adv * pop, y, p.size * pop, p.color, 1 - k * k);
+        sp.rotation = 0;
+      });
+    }
+    this.popPool.end();
+    this.pops = this.pops.filter((p) => p.t < p.life);
   }
 
   update(dtMs: number) {
@@ -206,6 +344,14 @@ export class TallyScene implements Scene {
     const progress = this.words.length ? this.next / this.words.length : 1;
     const endScale = lerp(t.timeScaleEnd, t.timeScaleHot, this.heatS);
     const ts = lerp(t.timeScaleStart, endScale, Math.pow(progress, 1.3)) * (this.phase === 'launch' ? this.speed : 1);
+    this.cmd.root.visible = this.phase === 'launch';
+    if (this.phase === 'launch') {
+      this.cmd.cx = W / 2;
+      this.cmd.itemY = H * 0.9;
+      this.cmd.inputY = H * 0.965;
+      this.cmd.fontSize = Math.min(18, W / 50);
+      this.cmd.update(dt);
+    }
     const sdt = dt * ts;
     this.clock += sdt;
 
@@ -228,12 +374,15 @@ export class TallyScene implements Scene {
     // launch words
     if (this.phase === 'launch') {
       while (this.next < this.words.length && this.clock >= this.launchAt[this.next]) {
-        const w = this.words[this.next++];
-        this.launch(w);
+        const i = this.next++;
+        const gap = i + 1 < this.launchAt.length ? this.launchAt[i + 1] - this.launchAt[i] : T.tally.firstGapMs / 1000;
+        this.launch(this.words[i], gap);
         this.lastLaunch = this.clock;
       }
+      this.runEvents();
       const allOut = this.next >= this.words.length;
-      if (allOut && (this.physics.bodies.length === 0 || this.clock - this.lastLaunch > 2.5)) {
+      if (allOut && this.events.length === 0 && (this.physics.bodies.length === 0 || this.clock - this.lastLaunch > 2.5)) {
+        this.runEvents(true);
         this.phase = 'merge';
         this.phaseT = 0;
         if (t.countOnExit) this.total.target = this.breakdown.total;
@@ -264,6 +413,13 @@ export class TallyScene implements Scene {
       }
     }
     if (this.acc > step * 16) this.acc = 0;
+    // missed words burst at the top of their flight
+    const bursting = this.physics.bodies.filter((b) => b.popAt !== undefined && this.clock >= b.popAt);
+    if (bursting.length) {
+      for (const b of bursting) this.burst(b);
+      this.physics.bodies = this.physics.bodies.filter((b) => !bursting.includes(b));
+      this.game.synth.thump(0.1);
+    }
     this.splashes.update(sdt);
 
     // draw letters
@@ -274,6 +430,7 @@ export class TallyScene implements Scene {
       sp.rotation = b.a;
     }
     this.letters.end();
+    this.drawPops(sdt);
 
     // counters
     this.chips.heat = this.mult.heat = this.heatS * 0.9;
@@ -310,9 +467,10 @@ export class TallyScene implements Scene {
     if (k >= 1) {
       this.chips.visible = this.mult.visible = false;
       this.total.snapTo(this.breakdown.total);
-      this.total.punch(0.9);
-      this.total.heat = Math.max(this.heatS, this.breakdown.maxStreak >= T.score.heatStreakFull ? 1 : 0);
-      this.game.synth.slam(0.6 + 0.4 * this.heatS);
+      // the total only fully burns if this run cleared the goal on its own
+      this.total.heat = this.goalFrac >= 1 ? 1 : Math.max(this.heatS, (this.breakdown.maxStreak >= T.score.heatStreakFull ? 1 : 0) * this.flair);
+      this.total.punch(0.4 + 0.5 * this.flair);
+      this.game.synth.slam(0.45 + 0.55 * this.flair);
       this.phase = 'progress';
       this.phaseT = 0;
     }

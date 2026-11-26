@@ -1,5 +1,5 @@
 import { Container } from 'pixi.js';
-import { clamp, halfLifeK, lerp, makeRng } from '../core/rng';
+import { clamp, halfLifeK, lerp, makeRng, smoothstep } from '../core/rng';
 import { ConstantPace, PaceTimeline, WeightedPace, gapMs, normalizedWeights } from '../core/pace/model';
 import { Tension } from '../core/pace/tension';
 import { scoreRun } from '../core/scoring/score';
@@ -44,6 +44,8 @@ export class TypingScene implements Scene {
   private burnt = new Map<number, number>();
   /** 1 right after a typo puts the fire out; relights as it falls back to 0. */
   private fireOut = 0;
+  /** Sparks or fire were going (so losing them should fizzle). */
+  private wasWarm = false;
   private snapping = false;
   private snapped = false;
   private done = false;
@@ -63,8 +65,8 @@ export class TypingScene implements Scene {
   private start() {
     const rng = makeRng();
     if (this.mode === 'intro') {
-      const list = this.game.baseList();
-      const words = Array.from({ length: INTRO_WORDS }, () => rng.pick(list));
+      const bank = this.game.bank().make();
+      const words = Array.from({ length: INTRO_WORDS }, () => bank.next(rng));
       this.source = new SequenceSource(words);
       this.eng = new TypingEngine(this.source, rng, { seconds: 0, wordLimit: INTRO_WORDS, maxExtra: 8, freedom: T.run.freedom });
       this.timeline = null;
@@ -84,6 +86,7 @@ export class TypingScene implements Scene {
     this.lastDebt = [];
     this.burnt.clear();
     this.fireOut = 0;
+    this.wasWarm = false;
     this.bot = null;
     this.botPending = null;
     this.snapping = false;
@@ -135,11 +138,17 @@ export class TypingScene implements Scene {
     }
   }
 
-  /** A typo puts the fire out. */
+  /**
+   * A typo while burning puts the fire out — and (by default) it stays out for the rest of the round,
+   * so a fire is a real reward for staying clean *and* ahead. Typos before you've lit it don't count.
+   */
   private douse() {
     const wasBurning = this.fireOut < 0.5 && this.burnt.size > 0;
+    if (!wasBurning) return;
     this.fireOut = 1;
-    if (wasBurning) this.game.fire.douse();
+    this.game.fire.douse();
+    this.game.synth.whoosh();
+    this.wasWarm = false;
     for (const [k, v] of this.burnt) this.burnt.set(k, Math.min(v, 0.35));
   }
 
@@ -281,10 +290,20 @@ export class TypingScene implements Scene {
     // relight only once the current word has no live error
     const cur = this.eng.current;
     const liveError = !cur.target.startsWith(cur.typed);
-    if (!liveError) this.fireOut = Math.max(0, this.fireOut - dtMs / 1000 / Math.max(0.05, f.relightSec));
-    const ahead = this.tension.ahead;
-    let level = f.enabled && this.timeline && !this.snapping ? clamp((ahead - f.startAhead) / (1 - f.startAhead), 0, 1) : 0;
+    if (!liveError && !f.staysOut) this.fireOut = Math.max(0, this.fireOut - dtMs / 1000 / Math.max(0.05, f.relightSec));
+    const lead = this.tension.leadSec;
+    const live = f.enabled && !!this.timeline && !this.snapping;
+    let level = live ? smoothstep(f.startSec, f.fullSec, lead) : 0;
     level *= 1 - this.fireOut;
+    // before the fire lights: sparse sparks popping off the letters you just typed, thicker as you pull ahead
+    const pre = live && level <= 0 && this.fireOut < 0.5 ? clamp((lead - f.sparkFromSec) / Math.max(0.05, f.startSec - f.sparkFromSec), 0, 1) : 0;
+    if (pre > 0 && Math.random() < f.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
+    // sound: a very light crackle while it burns; a soft fizzle if the sparks/fire die because you fell back
+    if (level > 0) this.game.synth.crackle(level, dtMs / 1000);
+    const warm = level > 0 || pre > 0.35;
+    if (this.wasWarm && level <= 0 && pre <= 0 && this.fireOut < 0.5 && !this.done) this.game.synth.fizzle();
+    if (warm) this.wasWarm = true;
+    else if (pre <= 0) this.wasWarm = false;
     const words = Math.round(lerp(f.wordsMin, f.wordsMax, level));
     const core = lerp(f.coreHeat, f.coreHeatMax, level);
     const decay = halfLifeK(dtMs, 450);
@@ -314,6 +333,31 @@ export class TypingScene implements Scene {
         // cooling back down
         g.color = mixColor(g.color, ember, nb * 0.6);
       }
+    }
+  }
+
+  /** One spark popping off a recently typed letter. */
+  private spark() {
+    const pool = this.view.glyphs.filter((g) => g.typed && !g.wrong && this.eng.wi - g.wi <= 1 && g.alpha > 0.3);
+    if (!pool.length) return;
+    const g = pool[Math.floor(Math.random() * pool.length)];
+    const f = this.view.fontSize;
+    const c = T.fire.cell;
+    const n = 1 + (Math.random() < 0.35 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      this.game.fire.embers.spawn({
+        x: g.x + (Math.random() - 0.5) * f * 0.4,
+        y: g.y - f * 0.35,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -(140 + Math.random() * 160),
+        life: 0.35 + Math.random() * 0.3,
+        size: c * (Math.random() < 0.3 ? 2 : 1.5),
+        color: fireColor(0.85),
+        colorEnd: fireColor(0.3),
+        gravity: 500,
+        flicker: 0.12,
+        snap: c,
+      });
     }
   }
 

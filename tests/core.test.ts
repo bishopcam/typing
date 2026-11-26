@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng } from '../src/core/rng';
-import { SequenceSource } from '../src/core/words/source';
+import { SequenceSource, SnippetSource } from '../src/core/words/source';
 import { TypingEngine } from '../src/core/typing/engine';
 import { layoutRows, nextTopRow, charsPerRow } from '../src/core/typing/rows';
 import { ConstantPace, PaceTimeline, WeightedPace, gapMs, normalizedWeights, msPerChar } from '../src/core/pace/model';
@@ -166,6 +166,15 @@ describe('tally schedule', () => {
   it('a tiny run just plays slowly', () => {
     const t = launchSchedule(4, 0.62, 4.2, 0.014, 0.97);
     expect(t[3]).toBeLessThan(2);
+  });
+});
+
+describe('snippet source', () => {
+  it('plays whole snippets in order, word by word', () => {
+    const src = new SnippetSource(['the sun also rises', 'it was a fine day']);
+    const rng = makeRng(4);
+    const got = Array.from({ length: 9 }, () => src.next(rng)).join(' ');
+    expect(['the sun also rises it was a fine day', 'it was a fine day the sun also rises']).toContain(got);
   });
 });
 
