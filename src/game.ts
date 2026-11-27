@@ -12,7 +12,8 @@ import { doubleLetter, injectWords } from './core/words/modifiers';
 import { FrequencySource, SnippetSource, type WordSource } from './core/words/source';
 import { GlyphAtlas } from './render/glyphs';
 import { PixelFire } from './render/fx/pixelFire';
-import { loadJSON, removeKey, saveJSON } from './storage';
+import { loadJSON, removeKey, saveJSON, saveRaw } from './storage';
+import { addRun, emptyAnalytics, parse as parseAnalytics, serialize as serializeAnalytics, type AnalyticsData, type RunSummary } from './core/analytics/analytics';
 import { T } from './tuning';
 
 export type KeyKind = 'char' | 'space' | 'back' | 'backword' | 'enter' | 'tab' | 'escape';
@@ -72,6 +73,7 @@ export class Game {
     readonly bold: GlyphAtlas,
   ) {
     this.profile = SkillProfile.fromJSON(loadJSON('profile'));
+    this.analytics = parseAnalytics(loadJSON('analytics'));
     // fire burns behind the text so letters stay readable
     app.stage.addChild(this.fire.root, this.sceneLayer);
   }
@@ -119,6 +121,24 @@ export class Game {
 
   baseList(): readonly string[] {
     return this.bank().words;
+  }
+
+  /** Per-run analytics (compact, bounded; see core/analytics). */
+  analytics: AnalyticsData;
+
+  /** Record one run (finished, snapped or quit) and save. One write per run. */
+  recordRun(s: RunSummary, log: import('./core/typing/engine').RunLog | null) {
+    addRun(this.analytics, s, log);
+    saveRaw('analytics', serializeAnalytics(this.analytics));
+  }
+
+  saveAnalytics() {
+    saveRaw('analytics', serializeAnalytics(this.analytics));
+  }
+
+  resetAnalytics() {
+    this.analytics = emptyAnalytics();
+    removeKey('analytics');
   }
 
   saveProfile() {

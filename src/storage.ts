@@ -16,6 +16,13 @@ export function saveJSON(key: string, value: unknown) {
   } catch {}
 }
 
+/** Store an already-serialized string (lets callers cap the size themselves). */
+export function saveRaw(key: string, json: string) {
+  try {
+    localStorage.setItem(PREFIX + key, json);
+  } catch {}
+}
+
 export function removeKey(key: string) {
   try {
     localStorage.removeItem(PREFIX + key);

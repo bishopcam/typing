@@ -3,6 +3,7 @@
   "configurations": [
     { "name": "dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 },
     { "name": "dev-5174", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5174"], "port": 5174 },
-    { "name": "dev-5175", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5175"], "port": 5175 }
+    { "name": "dev-5175", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5175"], "port": 5175 },
+    { "name": "dev-5176", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5176"], "port": 5176 }
   ]
 }

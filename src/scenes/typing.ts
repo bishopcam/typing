@@ -17,6 +17,7 @@ import { mixColor } from '../render/glyphs';
 import type { GlyphState } from '../render/typingView';
 import { TypingView } from '../render/typingView';
 import { HeatMeterView } from '../render/heatMeter';
+import { RunTracker, summarize, type Outcome } from '../core/analytics/analytics';
 import { T, hex } from '../tuning';
 
 export interface TypingArgs {
@@ -61,6 +62,8 @@ export class TypingScene implements Scene {
   private meterT = 0;
   private readonly drips = new BlockParticles(500, 'normal');
   private readonly heatView = new HeatMeterView();
+  /** Cheap in-run analytics (lead, heat tiers, events); summarized once at the end. */
+  private tracker = new RunTracker();
   private snapping = false;
   private snapped = false;
   private done = false;
@@ -107,6 +110,8 @@ export class TypingScene implements Scene {
     this.lastDebt = [];
     this.burnt.clear();
     this.meter.reset();
+    this.tracker = new RunTracker();
+    this.tracker.hasGhost = this.mode === 'run' && !!this.timeline;
     this.heatView.reset();
     this.meterT = 0;
     this.wasBurning = false;
@@ -130,12 +135,14 @@ export class TypingScene implements Scene {
 
   key(k: KeyInput) {
     if (k.kind === 'escape') {
+      this.recordQuit(k.t);
       this.game.run = null;
       this.game.goto('title');
       return;
     }
     if (this.snapping) return;
     if (k.kind === 'tab') {
+      this.recordQuit(k.t);
       this.start();
       return;
     }
@@ -175,6 +182,7 @@ export class TypingScene implements Scene {
     const before = this.meter.heat;
     this.meter.typo(T.fire);
     if (before >= 2) {
+      this.tracker.douses++;
       this.splash();
       this.game.fire.douse();
       this.game.synth.whoosh();
@@ -257,6 +265,7 @@ export class TypingScene implements Scene {
         this.prevRaw = raw;
         if (!this.snapping && this.mode === 'run') {
           this.director.update(dtMs, el, T.run.seconds * 1000, raw, T.race);
+          this.tracker.frame(dtMs, el, -raw / 1000, this.meter.tier);
           if (raw < 0) this.aheadMs += dtMs;
           if (this.fireLevel > 0) this.fireMs += dtMs;
         }
@@ -295,6 +304,7 @@ export class TypingScene implements Scene {
         debtGlyphs: view.glyphs.filter((g) => this.debtTyped.has(g.stream)),
         fontSize: view.fontSize,
       };
+      this.tracker.catchups++;
       if (T.catchup.preset === 'flash') this.flash.onCatchUp(info);
       this.debtTyped = new Set();
     }
@@ -492,12 +502,47 @@ export class TypingScene implements Scene {
     const runMs = T.run.seconds * 1000;
     log.race = { aheadShare: Math.min(1, this.aheadMs / runMs), fireShare: Math.min(1, this.fireMs / runMs) };
     const breakdown = scoreRun(log, this.game.rules, T.score);
+    this.recordAnalytics(this.snapped ? 'snap' : 'done', log, breakdown.total, now);
     if (log.words.length >= 3 && log.wpm > 5) {
       this.game.profile.record({ wpm: log.wpm, acc: log.acc, perfectRate: log.perfectRate, t: Date.now(), kind: 'run' }, T.profile);
       this.game.saveProfile();
     }
     this.game.synth.fireRoar(0, 0);
     this.game.goto('tally', { log, breakdown, snapped: this.snapped });
+  }
+
+  /** Summarize this run into analytics (one small record; one write). */
+  private recordAnalytics(outcome: Outcome, log: import('../core/typing/engine').RunLog, score: number, now: number) {
+    if (this.mode !== 'run' || !this.eng.started) return;
+    const start = this.eng.startedAt ?? now;
+    const end = this.eng.finishedAt ?? now;
+    const s = summarize(log, this.tracker, {
+      outcome,
+      ghostWpm: this.timeline ? this.timeline.model.wpm : 0,
+      score,
+      target: this.game.run?.target() ?? 0,
+      level: this.game.run?.level ?? 0,
+      wordList: T.run.wordList,
+      now: Date.now(),
+    }, start, end);
+    this.game.recordRun(s, log);
+  }
+
+  /**
+   * Quitting (tab restart, esc) mid-run is recorded as a 'quit', and if you'd typed long enough it still
+   * nudges the ghost's pace at reduced weight — so restarting the slow ones can't quietly inflate it.
+   */
+  private recordQuit(t: number) {
+    if (this.mode !== 'run' || !this.eng.started || this.done || this.snapping) return;
+    const now = Math.max(t, performance.now());
+    const el = this.eng.elapsed(now);
+    if (el < 1500) return; // a false start isn't a run
+    const log = this.eng.log(now);
+    this.recordAnalytics('quit', log, 0, now);
+    if (el / 1000 >= T.profile.partialMinSec && log.wpm > 5) {
+      this.game.profile.record({ wpm: log.wpm, acc: log.acc, perfectRate: log.perfectRate, t: Date.now(), kind: 'partial' }, T.profile);
+      this.game.saveProfile();
+    }
   }
 
   private finishIntro(now: number) {
