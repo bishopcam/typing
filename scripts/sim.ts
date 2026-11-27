@@ -26,7 +26,7 @@ const N = 300;
 const makeSource = () => new FrequencySource(words200);
 const avg = makeSource().avgLength;
 const rules = defaultRules();
-const race = { headStartSec: T.race.headStartSec, fireStartSec: T.fire.startSec };
+const race = { headStartSec: T.race.headStartSec, fire: T.fire };
 const opts: ExpectedOptions = {
   makeSource, avgWordLen: avg, seconds: T.run.seconds, baselineWpm: baseline,
   perfectRate: T.profile.defaultPerfectRate, rules, score: T.score,
@@ -45,9 +45,11 @@ function batch(label: string, wpm: number, perfectRate: number) {
   const avgMult = res.map((r) => r.breakdown.words.reduce((s, w) => s + w.mult, 0) / Math.max(1, r.breakdown.words.length));
   const raceM = res.map((r) => r.breakdown.raceMult);
   const aheadS = res.map((r) => r.log.race?.aheadShare ?? 0);
+  const fireS = res.map((r) => r.log.race?.fireShare ?? 0);
+  const letterV = res.map((r) => { const ls = r.breakdown.words.flatMap((w) => w.letters).filter((l) => l.correct); return ls.reduce((a, l) => a + l.chips, 0) / Math.max(1, ls.length); });
   console.log(
     `${label.padEnd(26)} netWPM ${median(wpms).toFixed(0).padStart(4)}  perfect ${(median(perf) * 100).toFixed(0).padStart(3)}%` +
-      `  avgMult ${median(avgMult).toFixed(2).padStart(5)}  ahead ${(median(aheadS) * 100).toFixed(0).padStart(3)}%  race ×${median(raceM).toFixed(2)}  score med ${median(scores).toFixed(0).padStart(5)}  p90 ${percentile(scores, 0.9).toFixed(0).padStart(5)}`,
+      `  avgMult ${median(avgMult).toFixed(2).padStart(5)}  ahead ${(median(aheadS) * 100).toFixed(0).padStart(3)}%  tiers ${[1, 2, 3, 4].map((k) => (res.reduce((a, r) => a + (r.tierShare?.[k] ?? 0), 0) / res.length * 100).toFixed(0).padStart(2)).join('/')}%  letter ${median(letterV).toFixed(2)}  score med ${median(scores).toFixed(0).padStart(5)}  p90 ${percentile(scores, 0.9).toFixed(0).padStart(5)}`,
   );
   return { scores, med: median(scores) };
 }
@@ -57,9 +59,11 @@ const typical = batch('typical (baseline, 85%)', baseline, 0.85);
 batch('sloppy (baseline, 70%)', baseline, 0.7);
 batch('slow (90%, 85%)', baseline * 0.9, 0.85);
 batch('fast (110%, 85%)', baseline * 1.1, 0.85);
+const near = batch('near-perfect (110%, 97%)', baseline * 1.1, 0.97);
 const great = batch('great (115%, 100%)', baseline * 1.15, 0.999);
 
-console.log(`\ngreat ÷ typical = ${(great.med / typical.med).toFixed(2)}  (goal ≈ 3)`);
+console.log(`\nnear-perfect ÷ typical = ${(near.med / typical.med).toFixed(2)}  (goal: just reaches 3 = clears a level in one run)`);
+console.log(`great ÷ typical = ${(great.med / typical.med).toFixed(2)}`);
 
 // Level clear rates: 3 attempts at the target with typical play.
 const rng = makeRng(9);

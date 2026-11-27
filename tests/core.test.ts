@@ -7,8 +7,9 @@ import { ConstantPace, PaceTimeline, WeightedPace, gapMs, normalizedWeights, msP
 import { SkillProfile, nextBaseline, type ProfileParams } from '../src/core/pace/profile';
 import { Tension, type TensionParams } from '../src/core/pace/tension';
 import { scoreRun } from '../src/core/scoring/score';
-import { aheadBonus, defaultRules, letterChips, perfectWord, streakBonus, type ScoreParams } from '../src/core/scoring/rules';
+import { aheadBonus, defaultRules, letterChips, perfectWord, streakBonus, wrongWord, type ScoreParams } from '../src/core/scoring/rules';
 import { RaceDirector, type DirectorParams } from '../src/core/pace/director';
+import { FireMeter, type FireMeterParams } from '../src/core/pace/fireMeter';
 import { RunState } from '../src/core/level/level';
 import { launchSchedule } from '../src/core/scoring/schedule';
 
@@ -271,7 +272,7 @@ describe('tension', () => {
 });
 
 const SP: ScoreParams = {
-  letterChip: 1, letterValues: false, perfectX: 2, streakAdd: 0.1, streakCap: 60, aheadAdd: 0.5, aheadPerSec: 0, aheadCapSec: 3,
+  letterChip: 1, tierGlow: 1.25, tierFire: 1.5, tierViolet: 2, tierJet: 2.5, wrongWordX: 0.5, letterValues: false, perfectX: 2, streakAdd: 0.1, streakCap: 60, aheadAdd: 0.5, aheadPerSec: 0, aheadCapSec: 3,
   heatStreakFull: 20, heatLeadFull: 1, heatStreakShare: 0.65,
   raceEnabled: true, raceBase: 0.5, raceAhead: 2, raceCurve: 1.5, raceFire: 0.5, raceMin: 0.5, raceMax: 3,
 };
@@ -355,6 +356,63 @@ describe('race director', () => {
     for (let t = 0; t < 6000; t += 16) behind.update(16, t, 30000, 2500, DP);
     expect(behind.mode).toBe('ease');
     expect(behind.warpMs).toBeLessThan(0);
+  });
+});
+
+const FP: FireMeterParams = { gainPerSec: 1, gainFromSec: 0.1, drainPerSec: 1.5, typoDropTo: 1, wetSec: 1 };
+
+describe('fire meter', () => {
+  it('fills slowly when barely ahead and fast when way ahead', () => {
+    const slow = new FireMeter();
+    const fast = new FireMeter();
+    for (let i = 0; i < 10; i++) {
+      slow.update(1, 0.3, FP);
+      fast.update(1, 1.5, FP);
+    }
+    expect(slow.raw).toBeCloseTo(0.9);
+    expect(fast.raw).toBe(15);
+    expect(slow.tier).toBe(0);
+    expect(fast.tier).toBe(4);
+  });
+  it('tiers sit at doubling thresholds, evenly spaced on a log scale', () => {
+    const m = new FireMeter();
+    for (const [raw, tier] of [[0.99, 0], [1, 1], [3, 2], [7, 3], [15, 4]] as const) {
+      m.raw = raw;
+      expect(m.tier).toBe(tier);
+    }
+    m.raw = 3;
+    expect(m.heat).toBeCloseTo(2);
+  });
+  it('drains while behind; a typo drops to a simmer and keeps it wet', () => {
+    const m = new FireMeter();
+    m.raw = 7;
+    m.typo(FP);
+    expect(m.tier).toBe(1);
+    m.update(0.5, 2, FP);
+    expect(m.raw).toBe(1); // wet: no gain
+    m.update(1, -1, FP);
+    expect(m.raw).toBe(0);
+  });
+});
+
+describe('fire-tier letters and wrong words', () => {
+  const P: ScoreParams = { ...SP, letterChip: 4 };
+  it('pays letters by the tier they were typed at, wrong letters 0, a wrong word half', () => {
+    const e = engine(['abcde', 'fgh']);
+    let t = 0;
+    for (const [ch, tier] of [['a', 0], ['b', 1], ['c', 2], ['d', 3], ['e', 4]] as const) {
+      e.tierNow = tier;
+      e.input('char', ch, (t += 100));
+    }
+    e.input('space', undefined, (t += 100));
+    e.tierNow = 0;
+    typeWord(e, 'fxh ', t);
+    e.update(30000);
+    const b = scoreRun(e.log(30000), [letterChips, wrongWord], P);
+    expect(b.words[0].letters.map((l) => l.chips)).toEqual([4, 5, 6, 8, 10]);
+    expect(b.words[1].letters.map((l) => l.chips)).toEqual([4, 0, 4]);
+    expect(b.words[1].mult).toBe(0.5);
+    expect(b.words[1].score).toBe(4);
   });
 });
 

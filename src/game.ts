@@ -146,7 +146,7 @@ export class Game {
       // the ghost's speed already includes paceMult (ghostWpm); expected score mirrors that race setup
       paceMult: T.race.paceMult,
       headStartSec: T.race.headStartSec,
-      fireStartSec: T.fire.startSec,
+      fire: T.fire,
       baselineWpm: baseline,
       perfectRate: T.level.personalAccuracy ? this.profile.perfectRate(T.profile) : T.profile.defaultPerfectRate,
       rules: this.rules,

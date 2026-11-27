@@ -1,8 +1,15 @@
 import type { RunLog } from '../typing/engine';
 
 export interface ScoreParams {
-  /** Chips per correct letter. */
+  /** Chips per correct letter (a whole number so tier values stay clean: 4 -> 5, 6, 8, 10). */
   letterChip: number;
+  /** Letter value multipliers by fire tier (glow, fire, violet, jet). */
+  tierGlow: number;
+  tierFire: number;
+  tierViolet: number;
+  tierJet: number;
+  /** A word with any wrong letter is worth this share. */
+  wrongWordX: number;
   /** Use tiered letter values (rare letters worth more) instead of flat 1s. */
   letterValues: boolean;
   /** Multiplier for a perfect word (no wrong key ever). */
@@ -44,6 +51,8 @@ export interface LetterScore {
   ch: string;
   correct: boolean;
   chips: number;
+  /** Fire tier it was typed at: 0 plain, 1 glow, 2 fire, 3 violet, 4 jet. */
+  tier: number;
 }
 
 export interface WordScore {
@@ -110,7 +119,23 @@ export const letterChips: Rule = {
   phase: 'letter',
   apply({ letter, params }) {
     if (!letter) return;
-    letter.chips = letter.correct ? params.letterChip * letterValue(letter.ch, params.letterValues) : 0;
+    if (!letter.correct) {
+      letter.chips = 0; // wrong letters are worth nothing
+      return;
+    }
+    const tierX = [1, params.tierGlow, params.tierFire, params.tierViolet, params.tierJet][Math.max(0, Math.min(4, letter.tier))];
+    letter.chips = Math.round(params.letterChip * letterValue(letter.ch, params.letterValues) * tierX);
+  },
+};
+
+/** A word with a wrong (or missing / extra) letter left in it scores half. */
+export const wrongWord: Rule = {
+  id: 'wrong-word',
+  phase: 'word',
+  apply({ word, params }) {
+    if (word.partial || word.typed === word.target) return;
+    word.multX *= params.wrongWordX;
+    word.triggers.push({ label: `WRONG ×${fmt(params.wrongWordX)}`, kind: 'xmult', value: params.wrongWordX });
   },
 };
 
@@ -164,5 +189,5 @@ export const raceMultiplier: Rule = {
  * multiplier (aheadBonus is kept as an optional per-word rule but isn't in the default set).
  */
 export function defaultRules(): Rule[] {
-  return [letterChips, streakBonus, perfectWord, raceMultiplier];
+  return [letterChips, streakBonus, perfectWord, wrongWord, raceMultiplier];
 }

@@ -48,7 +48,7 @@ export class FireLabScene implements Scene {
   douse() {
     this.game.fire.douse();
     this.game.synth.whoosh();
-    this.outT = T.fire.relightSec;
+    this.outT = T.fire.wetSec;
   }
 
   update(dtMs: number) {
@@ -63,7 +63,7 @@ export class FireLabScene implements Scene {
     const rowH = size * 1.7;
     const tier = d.labCycle ? (this.time * 0.35) % 3.999 : d.labTier;
     this.outT = Math.max(0, this.outT - dt);
-    const out = this.outT > 0 ? this.outT / Math.max(0.05, f.relightSec) : 0;
+    const out = this.outT > 0 ? this.outT / Math.max(0.05, f.wetSec) : 0;
     const level = d.labLevel * (1 - out);
     const core = lerp(f.coreHeat, f.coreHeatMax, level);
     if (level > 0) {

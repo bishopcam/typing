@@ -1,5 +1,6 @@
 import { makeRng } from '../rng';
 import { ConstantPace, PaceTimeline, type PaceModel } from '../pace/model';
+import { FireMeter, type FireMeterParams } from '../pace/fireMeter';
 import { scoreRun } from '../scoring/score';
 import type { Rule, ScoreBreakdown, ScoreParams } from '../scoring/rules';
 import { TypingEngine, type RunLog } from '../typing/engine';
@@ -17,8 +18,8 @@ export interface SimOptions {
   seed: number;
   /** Your head start on the ghost (s). */
   headStartSec?: number;
-  /** Lead (s) where the fire lights, for the race multiplier's fire share. */
-  fireStartSec?: number;
+  /** The fire meter, as in the game: letters are stamped (and paid) by its tier. */
+  fire?: FireMeterParams;
 }
 
 export interface SimResult {
@@ -26,6 +27,8 @@ export interface SimResult {
   breakdown: ScoreBreakdown;
   score: number;
   wpm: number;
+  /** Share of the run spent at each heat tier (plain, glow, fire, violet, jet). */
+  tierShare?: number[];
 }
 
 /** Play one headless run with the bot. */
@@ -37,18 +40,22 @@ export function simulateRun(o: SimOptions): SimResult {
   let t = 0;
   const end = o.seconds * 1000;
   const head = (o.headStartSec ?? 0) * 1000;
-  const fireAt = o.fireStartSec ?? Infinity;
   const gapAt = (time: number) => Math.max(0, eng.elapsed(time) - head) - timeline.timeAt(eng.charIndex());
+  const meter = new FireMeter();
   let aheadMs = 0;
   let fireMs = 0;
-  let fireOut = false; // like the game: a typo while burning puts the fire out for the rest of the run
+  const tierMs = [0, 0, 0, 0, 0];
   let prevT = 0;
   const account = (upTo: number) => {
     if (!eng.started) return;
     const dt = upTo - prevT;
     const g = gapAt(upTo);
     if (g < 0) aheadMs += dt;
-    if (-g / 1000 >= fireAt && !fireOut) fireMs += dt;
+    if (o.fire) {
+      meter.update(dt / 1000, -g / 1000, o.fire);
+      if (meter.heat >= 2) fireMs += dt;
+      tierMs[meter.tier] += dt;
+    }
     prevT = upTo;
   };
   for (let guard = 0; guard < 100000; guard++) {
@@ -56,8 +63,9 @@ export function simulateRun(o: SimOptions): SimResult {
     if (eng.started) t += a.delay;
     if (eng.started && t >= end) break;
     account(t);
+    eng.tierNow = o.fire ? meter.tier : 0;
     const res = eng.input(a.kind, a.ch, t);
-    if (res?.kind === 'char' && !res.correct && -gapAt(t) / 1000 >= fireAt) fireOut = true;
+    if (o.fire && res?.kind === 'char' && !res.correct) meter.typo(o.fire);
     if (!eng.started) continue;
     if (prevT === 0) prevT = t;
     if (res?.kind === 'submit') res.word.gapAtSubmit = gapAt(t);
@@ -68,7 +76,7 @@ export function simulateRun(o: SimOptions): SimResult {
   const total = Math.max(1, end - (eng.startedAt ?? 0));
   log.race = { aheadShare: aheadMs / total, fireShare: fireMs / total };
   const breakdown = scoreRun(log, o.rules, o.score);
-  return { log, breakdown, score: breakdown.total, wpm: log.wpm };
+  return { log, breakdown, score: breakdown.total, wpm: log.wpm, tierShare: tierMs.map((m) => m / total) };
 }
 
 export const median = (xs: number[]) => {
@@ -92,7 +100,7 @@ export interface ExpectedOptions {
   /** Race setup the ghost uses in game: pace as a fraction of baseline, your head start, fire threshold. */
   paceMult?: number;
   headStartSec?: number;
-  fireStartSec?: number;
+  fire?: FireMeterParams;
 }
 
 /** Bot params whose *net* WPM lands near `targetWpm` (errors cost time, so nominal runs a bit hotter). */
@@ -120,7 +128,7 @@ const cache = new Map<string, number>();
 
 /** Median score of a typical run at the player's baseline, against a ghost at the same baseline. */
 export function expectedRunScore(o: ExpectedOptions): number {
-  const key = JSON.stringify([Math.round(o.baselineWpm), Math.round(o.perfectRate * 50), o.seconds, o.score, o.avgWordLen.toFixed(2), o.paceMult, o.headStartSec, o.fireStartSec]);
+  const key = JSON.stringify([Math.round(o.baselineWpm), Math.round(o.perfectRate * 50), o.seconds, o.score, o.avgWordLen.toFixed(2), o.paceMult, o.headStartSec, o.fire]);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const bot = calibratedBot(o, o.baselineWpm, o.perfectRate);
@@ -129,7 +137,7 @@ export function expectedRunScore(o: ExpectedOptions): number {
   const scores = Array.from({ length: n }, (_, i) =>
     simulateRun({
       makeSource: o.makeSource, seconds: o.seconds, bot, ghost, rules: o.rules, score: o.score, seed: 77 + i,
-      headStartSec: o.headStartSec, fireStartSec: o.fireStartSec,
+      headStartSec: o.headStartSec, fire: o.fire,
     }).score,
   );
   const m = median(scores);

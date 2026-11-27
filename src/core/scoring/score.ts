@@ -26,7 +26,7 @@ export function scoreRun(log: RunLog, rules: readonly Rule[], params: ScoreParam
       perfect,
       partial: rec.partial,
       gapMs: rec.gapAtSubmit,
-      letters: [...rec.target].map((ch, i) => ({ ch, correct: rec.typed[i] === ch, chips: 0 })),
+      letters: [...rec.target].map((ch, i) => ({ ch, correct: rec.typed[i] === ch, chips: 0, tier: rec.charTier?.[i] ?? 0 })),
       chips: 0,
       multAdd: 1,
       multX: 1,

@@ -253,7 +253,8 @@ export class TallyScene implements Scene {
         correct: l.correct,
         ref: w,
         popAt,
-        lit: w.perfect && this.burned.has(w.index * 64 + li),
+        lit: w.perfect && l.tier >= 2, // typed on fire: keeps burning in flight
+        glow: w.perfect && l.tier === 1,
         heat: this.heatS,
         perfect: w.perfect,
         wordIndex: w.index,
@@ -307,7 +308,9 @@ export class TallyScene implements Scene {
           this.chips.target += l.chips;
           this.chips.punch(0.18);
           b?.juice?.up(0.6);
-          if (b) this.pop(l.chips > 0 ? `+${l.chips}` : '0', b.x, b.y - f * 0.7, l.chips > 0 ? chipCol : 0x5a5a5a, f * 0.7, hold);
+          // the pop is colored by the fire tier the letter was typed at, so you can see why it's worth more
+          const tierCol = [chipCol, hex(T.fire.glowTint), 0xff9a3c, 0xd77cff, 0x6fd8ff][Math.min(4, l.tier)];
+          if (b) this.pop(l.chips > 0 ? `+${l.chips}` : '0', b.x, b.y - f * 0.7, l.chips > 0 ? tierCol : 0x5a5a5a, f * (0.7 + 0.06 * l.tier), hold);
           this.game.synth.tick(this.heatS * 12 + li * 1.5, l.chips > 0 ? 0.12 : 0.05);
         },
       });
@@ -508,6 +511,7 @@ export class TallyScene implements Scene {
       const jx = cracking ? (Math.random() - 0.5) * 6 : 0;
       const jy = cracking ? (Math.random() - 0.5) * 6 : 0;
       let col = this.letterColor(b.ref as WordScore, b.li, b.heat, b.correct);
+      if (b.glow) col = mixColor(col, hex(T.fire.glowTint), 0.55);
       if (b.lit) {
         // letters that burned during the run are still lightly on fire in flight
         col = mixColor(col, hex(T.fire.letterTint), 0.5);

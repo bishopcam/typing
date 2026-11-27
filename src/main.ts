@@ -9,10 +9,9 @@ import { TallyScene } from './scenes/tally';
 import { FireLabScene } from './scenes/fireLab';
 import { TitleScene } from './scenes/title';
 import { TypingScene } from './scenes/typing';
-import { T, loadTuning } from './tuning';
+import { T } from './tuning';
 
 async function boot() {
-  loadTuning();
   await Promise.all([document.fonts.load(`400 96px ${FONT}`), document.fonts.load(`700 128px ${FONT}`)]);
 
   const app = new Application();

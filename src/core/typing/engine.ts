@@ -28,6 +28,8 @@ export interface WordRec {
   offset: number;
   /** When each currently typed char was typed (parallel to `typed`). Drives the time-based fade. */
   charT: number[];
+  /** Fire tier each currently typed char was typed at (parallel to `typed`): 0 plain .. 4 jet. */
+  charTier: number[];
 }
 
 export interface RunLog {
@@ -76,6 +78,8 @@ export class TypingEngine {
   keysCorrect = 0;
   /** Extra veto for going back, e.g. "the previous word is still on screen". Set by the owner. */
   canGoBack: (prev: WordRec) => boolean = () => true;
+  /** Fire tier the owner sets before each key; typed chars are stamped with it. */
+  tierNow = 0;
   private streamLen = 0;
 
   constructor(
@@ -102,6 +106,7 @@ export class TypingEngine {
         gapAtSubmit: null,
         offset: this.streamLen,
         charT: [],
+        charTier: [],
       });
       this.streamLen += target.length + 1;
     }
@@ -179,6 +184,7 @@ export class TypingEngine {
         const correct = pos < w.target.length && w.target[pos] === ch;
         w.typed += ch;
         w.charT.push(t);
+        w.charTier.push(this.tierNow);
         this.keysTotal++;
         if (correct) this.keysCorrect++;
         if (!correct) w.hadError = true;
@@ -207,6 +213,7 @@ export class TypingEngine {
         if (w.typed.length === 0) return this.goBack(t, false);
         w.typed = w.typed.slice(0, -1);
         w.charT.pop();
+        w.charTier.pop();
         w.keys.push({ t, kind });
         return { kind: 'back', word: w };
       }
@@ -214,6 +221,7 @@ export class TypingEngine {
         if (w.typed.length === 0) return this.goBack(t, true);
         w.typed = '';
         w.charT = [];
+        w.charTier = [];
         w.keys.push({ t, kind });
         return { kind: 'backword', word: w };
       }
@@ -233,6 +241,7 @@ export class TypingEngine {
     const left = this.current;
     left.typed = '';
     left.charT = [];
+    left.charTier = [];
     this.wi--;
     prev.submitted = false;
     prev.endT = null;
@@ -240,6 +249,7 @@ export class TypingEngine {
     if (clear) {
       prev.typed = '';
       prev.charT = [];
+      prev.charTier = [];
     }
     prev.keys.push({ t, kind: clear ? 'backword' : 'back' });
     return { kind: 'backprev', word: prev };

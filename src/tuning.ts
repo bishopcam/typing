@@ -2,9 +2,10 @@
  * EVERY tunable number lives here. The debug panel (backtick key) binds straight to this object,
  * and everything reads from it live, so changes apply immediately.
  *
- * Bump TUNING_VERSION when defaults change materially; saved presets from older versions are ignored.
+ * In dev, the panel's "make permanent" button writes your tweaks straight into the defaults below
+ * (scripts/tuning-writer.ts via the dev server), and "undo tweaks" snaps back to them.
  */
-export const TUNING_VERSION = 11;
+export const TUNING_VERSION = 13;
 
 const defaults = {
   run: {
@@ -115,10 +116,15 @@ const defaults = {
     enabled: true,
     cell: 4, // px per fire block
     stepHz: 60,
-    // Lead (seconds ahead of the ghost, smoothed) that drives the fire:
-    sparkFromSec: 0.25, // sparse sparks start popping off your letters...
-    startSec: 0.7, // ...the real fire lights here...
-    fullSec: 1.8, // ...and is at full height/brightness here
+    // The heat meter fills while you're ahead: slowly when barely ahead, much faster when way ahead (∝ lead²).
+    // Tier marks at raw heat 1 / 3 / 7 / 15 (glow, fire, violet, jet): each step twice as hard as the last.
+    gainPerSec: 0.12, // raw heat per second at 1 s of lead
+    gainFromSec: 0.1, // lead below this gains nothing
+    drainPerSec: 1.5, // raw heat lost per second while behind
+    typoDropTo: 1, // a typo drops raw heat to this (1 = the glow mark: a simmer)
+    wetSec: 1.0, // after a typo it can't climb for this long (caret cold blue)
+    burnHoldSec: 3, // a burning letter keeps burning about this long after you type it
+    glowTint: '#ffd98a', // glow-tier letters
     sparkRate: 10, // sparks per second just before the fire lights
     coolMin: 0.22, // cooling at the start of burning (short flames)
     coolMax: 0.05, // cooling at full lead (tall flames)
@@ -131,15 +137,9 @@ const defaults = {
     coreHeatMax: 0.85,
     sharpAlpha: 0.55, // the chunky block layer
     blur: 10, // the blurred copy that softens the flame tops
-    staysOut: false, // true = a typo while burning puts the fire out for the rest of the round
-    relightSec: 1.8, // recovery after a typo (once it's fixed): caret goes blue and drips, then it can relight
     dripRate: 1.5, // the occasional drip off the caret while recovering
     splashDrops: 90, // water droplets thrown up when a typo douses the fire
     coldTint: '#5fb4ff', // caret color while the fire is recovering
-    // Fire tiers by lead (seconds ahead): dark red at startSec, then flame, violet, and a blue jet torch.
-    tier1Sec: 1.2,
-    tier2Sec: 1.9,
-    tier3Sec: 2.6,
     jetSpeed: 1, // a jet burns this much faster (extra steps) at full jet
     flickerOff: 0.12, // chance a seeded block blinks out each step
     drift: 0.35, // sideways wander
@@ -148,10 +148,16 @@ const defaults = {
     emberRise: 70,
   },
   score: {
-    letterChip: 1,
+    // Letters: 4 chips, more if typed while glowing / on fire (4 -> 5, 6, 8, 10). Wrong letters are worth 0.
+    letterChip: 4,
+    tierGlow: 1.25,
+    tierFire: 1.5,
+    tierViolet: 2,
+    tierJet: 2.5,
+    wrongWordX: 0.5, // a word with a wrong letter left in it scores half
     letterValues: false,
     perfectX: 2,
-    streakAdd: 0.1,
+    streakAdd: 0.35,
     streakCap: 15,
     // per-word ahead bonus (only used if the aheadBonus rule is added back; the race multiplier replaced it)
     aheadAdd: 0.25,
@@ -159,7 +165,7 @@ const defaults = {
     aheadCapSec: 3,
     // race multiplier on the whole run: base + ahead × aheadShare^curve + fire × fireShare
     // (sim: typical run ≈ ×1.5, slow run ≈ ×0.8, ahead + on fire all run ≈ ×2.9)
-    raceEnabled: true,
+    raceEnabled: false, // off: being ahead now pays through the fire tiers on each letter
     raceBase: 0.5,
     raceAhead: 1,
     raceCurve: 1.5,
@@ -235,6 +241,20 @@ const defaults = {
     injectRate: 0,
     doubleRate: 0,
   },
+  /** The heat thermometer above the text (right of the timer). */
+  meter: {
+    show: true,
+    width: 220,
+    tube: 7, // tube height (px)
+    bulb: 7, // bulb radius (px)
+    smoothMs: 650, // half-life of the displayed level, so it creeps rather than twitches
+    alpha: 0.75,
+    colMercury: '#8a2b22',
+    colGlow: '#ffd98a',
+    colFire: '#ff8a3c',
+    colViolet: '#c77dff',
+    colJet: '#6fd8ff',
+  },
   /** Scene-change input guard: drop the tail of a typing burst that runs into a new screen. */
   input: {
     burstGapMs: 200, // keys closer together than this count as the same burst
@@ -301,25 +321,26 @@ export function resetTuning() {
   assignDeep(T, clone(defaults));
 }
 
-const KEY = 'typing-roguelike:tuning';
+/** Sections that are debug controls, never written into the defaults. */
+export const TRANSIENT_SECTIONS = ['debug', 'lab'];
 
-export function saveTuning() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ v: TUNING_VERSION, t: T }));
-  } catch {}
+/** `section.key` paths whose live value differs from the defaults in this file. */
+export function changedTuning(): string[] {
+  const out: string[] = [];
+  const d = defaults as unknown as Record<string, Record<string, unknown>>;
+  const t = T as unknown as Record<string, Record<string, unknown>>;
+  for (const sec of Object.keys(d)) {
+    if (TRANSIENT_SECTIONS.includes(sec)) continue;
+    for (const k of Object.keys(d[sec])) if (d[sec][k] !== t[sec][k]) out.push(`${sec}.${k}`);
+  }
+  return out;
 }
 
-export function loadTuning(): boolean {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return false;
-    const data = JSON.parse(raw);
-    if (data?.v !== TUNING_VERSION) return false;
-    assignDeep(T, data.t);
-    return true;
-  } catch {
-    return false;
-  }
+/** The tweakable (non-debug) values, for writing into the defaults. */
+export function persistableTuning(): Record<string, Record<string, unknown>> {
+  const t = clone(T) as unknown as Record<string, Record<string, unknown>>;
+  for (const sec of TRANSIENT_SECTIONS) delete t[sec];
+  return t;
 }
 
 export function exportTuning(): string {

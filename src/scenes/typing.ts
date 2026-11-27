@@ -2,6 +2,7 @@ import { Container } from 'pixi.js';
 import { clamp, halfLifeK, lerp, makeRng, smoothstep } from '../core/rng';
 import { ConstantPace, PaceTimeline, WeightedPace, normalizedWeights } from '../core/pace/model';
 import { Tension } from '../core/pace/tension';
+import { FireMeter } from '../core/pace/fireMeter';
 import { RaceDirector } from '../core/pace/director';
 import { scoreRun } from '../core/scoring/score';
 import { BotTypist } from '../core/sim/bot';
@@ -15,6 +16,7 @@ import { BlockParticles } from '../render/fx/particles';
 import { mixColor } from '../render/glyphs';
 import type { GlyphState } from '../render/typingView';
 import { TypingView } from '../render/typingView';
+import { HeatMeterView } from '../render/heatMeter';
 import { T, hex } from '../tuning';
 
 export interface TypingArgs {
@@ -53,12 +55,12 @@ export class TypingScene implements Scene {
   /** wi*64+ci -> how hot this letter is (decays back when the fire stops). */
   private burnt = new Map<number, number>();
   /** 1 right after a typo puts the fire out; relights as it falls back to 0. */
-  private fireOut = 0;
-  /** Letters (wi*64+ci) that properly burned this run — they stay lit in the tally. */
-  private everBurned = new Set<number>();
+  /** Fire meter: heat climbs while you stay ahead; letters are stamped (and paid) by its tier. */
+  private readonly meter = new FireMeter();
+  private wasBurning = false;
+  private meterT = 0;
   private readonly drips = new BlockParticles(500, 'normal');
-  /** Sparks or fire were going (so losing them should fizzle). */
-  private wasWarm = false;
+  private readonly heatView = new HeatMeterView();
   private snapping = false;
   private snapped = false;
   private done = false;
@@ -67,7 +69,7 @@ export class TypingScene implements Scene {
     this.view = new TypingView(game.glyphs);
     this.behind = new BehindFx(game.glyphs);
     this.snap = new LeashSnap(game.glyphs);
-    this.root.addChild(this.behind.root, this.view.root, this.flash.root, this.snap.root, this.drips.root);
+    this.root.addChild(this.behind.root, this.view.root, this.flash.root, this.snap.root, this.drips.root, this.heatView.root);
   }
 
   enter(args?: unknown) {
@@ -104,10 +106,11 @@ export class TypingScene implements Scene {
     this.debtTyped.clear();
     this.lastDebt = [];
     this.burnt.clear();
-    this.fireOut = 0;
-    this.everBurned.clear();
+    this.meter.reset();
+    this.heatView.reset();
+    this.meterT = 0;
+    this.wasBurning = false;
     this.drips.clear();
-    this.wasWarm = false;
     this.bot = null;
     this.botPending = null;
     this.snapping = false;
@@ -143,6 +146,7 @@ export class TypingScene implements Scene {
   private input(kind: EngineKey, ch: string | undefined, t: number) {
     if (this.done || this.snapping) return;
     this.eng.opts.freedom = T.run.freedom;
+    this.eng.tierNow = this.timeline && this.mode === 'run' ? this.meter.tier : 0;
     const res = this.eng.input(kind, ch, t);
     if (!res) return;
     this.lastKeyT = t;
@@ -163,18 +167,19 @@ export class TypingScene implements Scene {
   }
 
   /**
-   * A typo while burning puts the fire out — and (by default) it stays out for the rest of the round,
-   * so a fire is a real reward for staying clean *and* ahead. Typos before you've lit it don't count.
+   * A typo knocks the fire meter down to a simmer (the glow) and keeps it wet for a moment. If it was
+   * really burning, that's a splash: water off the burning letters, steam, a whoosh.
    */
   private douse() {
-    const wasBurning = this.fireOut < 0.5 && this.burnt.size > 0;
-    if (!wasBurning) return;
-    this.fireOut = 1;
-    this.splash();
-    this.game.fire.douse();
-    this.game.synth.whoosh();
-    this.wasWarm = false;
-    for (const [k, v] of this.burnt) this.burnt.set(k, Math.min(v, 0.35));
+    if (!this.timeline) return;
+    const before = this.meter.heat;
+    this.meter.typo(T.fire);
+    if (before >= 2) {
+      this.splash();
+      this.game.fire.douse();
+      this.game.synth.whoosh();
+    }
+    this.wasBurning = false;
   }
 
   /** Score the run so far (with the race so far) for the drone. Cheap: a few dozen words. */
@@ -333,6 +338,12 @@ export class TypingScene implements Scene {
     if (this.mode === 'run') timer = String(Math.ceil(this.eng.remaining(now) / 1000));
     else timer = `${Math.max(0, INTRO_WORDS - this.eng.wi)}`;
     view.draw(this.eng, dtMs, ghostPos, timer);
+    // the heat thermometer sits on the timer's line, right-aligned to the text
+    this.heatView.root.visible = this.mode === 'run' && !!this.timeline && T.meter.show;
+    if (this.heatView.root.visible) {
+      const right = view.x0 + view.cols * view.adv;
+      this.heatView.update(dtMs, this.meter.raw, this.meter.wet > 0, right - T.meter.width, view.y0 - view.rowH * 1.15);
+    }
 
     view.hint.visible = !this.eng.started;
     if (!this.eng.started) {
@@ -342,83 +353,70 @@ export class TypingScene implements Scene {
   }
 
   /**
-   * Being far ahead: the letters you just typed catch fire. They stay readable — a lighter, warmer shade
-   * with a dark outline — while block fire burns behind them and blurs out at the top. A typo puts it out.
+   * The fire meter (core/pace/fireMeter.ts) climbs while you stay ahead: glow, then fire, violet, jet.
+   * Every letter is stamped with the tier it was typed at (that's its value in the tally) and shows it:
+   * glow letters warm to gold, fire letters burn — behind the text so they stay readable — fading as
+   * they age. A typo drops the meter to a simmer; the caret stays cold blue while it's wet.
    */
   private applyFire(dtMs: number) {
     const f = T.fire;
     const view = this.view;
     const fire = this.game.fire;
-    // relight only once the current word has no live error
-    const cur = this.eng.current;
-    const liveError = !cur.target.startsWith(cur.typed);
-    if (!liveError && !f.staysOut) this.fireOut = Math.max(0, this.fireOut - dtMs / 1000 / Math.max(0.05, f.relightSec));
-    const lead = this.tension.leadSec;
-    const live = f.enabled && !!this.timeline && !this.snapping;
-    let level = live ? smoothstep(f.startSec, f.fullSec, lead) : 0;
-    level *= 1 - this.fireOut;
-    this.fireLevel = level;
-    // before the fire lights: sparse sparks popping off the letters you just typed, thicker as you pull ahead
-    const pre = live && level <= 0 && this.fireOut < 0.5 ? clamp((lead - f.sparkFromSec) / Math.max(0.05, f.startSec - f.sparkFromSec), 0, 1) : 0;
-    if (pre > 0 && Math.random() < f.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
-    // sound: a very light crackle while it burns; a soft fizzle if the sparks/fire die because you fell back
-    this.game.synth.fireRoar(level, this.game.fire.tierShown);
-    if (level > 0) this.game.synth.crackle(level, dtMs / 1000);
-    const warm = level > 0 || pre > 0.35;
-    if (this.wasWarm && level <= 0 && pre <= 0 && this.fireOut < 0.5 && !this.done) this.game.synth.fizzle();
-    if (warm) this.wasWarm = true;
-    else if (pre <= 0) this.wasWarm = false;
-    const words = Math.round(lerp(f.wordsMin, f.wordsMax, level));
-    const core = lerp(f.coreHeat, f.coreHeatMax, level);
-    const decay = halfLifeK(dtMs, 450);
-    if (level > 0) {
+    const live = f.enabled && !!this.timeline && this.mode === 'run' && !this.snapping && this.eng.started;
+    // the meter runs on real time (like the run timer), so a slow frame rate can't slow the climb
+    const now0 = performance.now();
+    const realDt = Math.min(0.5, Math.max(0, (now0 - (this.meterT || now0)) / 1000));
+    this.meterT = now0;
+    if (live) this.meter.update(realDt, this.tension.leadSec, f);
+    const heat = live ? this.meter.heat : 0;
+    const level = clamp((heat - 1.5) / 2.5, 0, 1); // how big the fire is overall
+    this.fireLevel = heat >= 2 ? level : 0;
+    if (heat >= 2) {
       fire.intensity = Math.max(fire.intensity, level);
-      fire.tier = Math.max(fire.tier, this.tierFor(lead));
+      fire.tier = Math.max(fire.tier, clamp((heat - 2) * 1.5, 0, 3)); // palette: ember -> flame -> violet -> jet
     }
-    // recovering after a typo doused it: the caret is clearly cold blue (and thicker) until it has dried,
-    // only warming back to white in the last moments; an occasional drip falls off it
+    // building toward fire (glowing, not yet burning): sparse sparks pop off your letters
+    const pre = heat > 1 && heat < 2 ? heat - 1 : 0;
+    if (pre > 0 && Math.random() < f.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
+    // sound: the roar follows the fire; a soft fizzle if it dies because you fell back (not a typo)
+    this.game.synth.fireRoar(this.fireLevel, fire.tierShown);
+    if (this.fireLevel > 0) this.game.synth.crackle(this.fireLevel, dtMs / 1000);
+    if (this.wasBurning && heat < 2 && this.meter.wet <= 0 && !this.done) this.game.synth.fizzle();
+    this.wasBurning = heat >= 2;
+
+    // wet after a typo: the caret is clearly cold blue (and thicker) until it dries, with the odd drip
     view.caretWidthMult = 1;
-    if (this.fireOut > 0.02 && !this.snapping && !f.staysOut) {
-      const cold = Math.min(1, this.fireOut / 0.15);
+    if (this.meter.wet > 0 && !this.snapping) {
+      const cold = Math.min(1, this.meter.wet / 0.25);
       view.caretTint = mixColor(0xffffff, hex(f.coldTint), cold);
       view.caretWidthMult = 1 + 0.8 * cold;
       if (Math.random() < f.dripRate * cold * (dtMs / 1000)) this.drip();
     }
-    const ember = fireColor(0.45);
-    const light = hex(f.letterTint);
 
+    const glow = hex(f.glowTint);
+    const light = hex(f.letterTint);
+    const core = lerp(f.coreHeat, f.coreHeatMax, level);
+    const now = performance.now();
+    const holdMs = f.burnHoldSec * 1000;
+    this.burnt.clear();
     for (const g of view.glyphs) {
       if (!g.typed || g.wrong) continue;
-      const key = g.wi * 64 + g.ci;
-      const rank = this.eng.wi - g.wi;
-      let b = 0;
-      if (level > 0 && rank >= 0 && rank < words) b = level * (1 - rank / (words + 0.5));
-      if (b > 0.3) this.everBurned.add(key);
-      let nb = this.burnt.get(key) ?? 0;
-      nb = b > nb ? b : nb - nb * decay;
-      if (nb < 0.01) {
-        this.burnt.delete(key);
+      const w = this.eng.words[g.wi];
+      const tier = w.charTier[g.ci] ?? 0;
+      if (tier <= 0) continue;
+      const age = now - (w.charT[g.ci] ?? now);
+      const fresh = 1 - smoothstep(holdMs * 0.4, holdMs, age); // burning fades as the letter ages
+      if (tier === 1) {
+        g.color = mixColor(g.color, glow, 0.55);
         continue;
       }
-      this.burnt.set(key, nb);
-      if (b > 0) {
-        g.color = mixColor(g.color, light, nb);
-        g.halo = f.halo * nb;
-        g.alpha *= 1 - nb * f.transform;
-        fire.seedGlyph(this.game.glyphs, g.ch, g.x, g.y, view.fontSize, b * core);
-      } else {
-        // cooling back down
-        g.color = mixColor(g.color, ember, nb * 0.6);
-      }
+      const b = ((tier - 1) / 3) * fresh;
+      g.color = mixColor(g.color, light, 0.3 + 0.7 * fresh);
+      if (b <= 0.02) continue;
+      this.burnt.set(g.wi * 64 + g.ci, b);
+      g.halo = f.halo * fresh;
+      fire.seedGlyph(this.game.glyphs, g.ch, g.x, g.y, view.fontSize, b * core);
     }
-  }
-
-  /** Fire tier from lead: 0 dark red (just lit) -> 1 flame -> 2 violet -> 3 blue jet. */
-  private tierFor(lead: number): number {
-    const f = T.fire;
-    if (lead < f.tier1Sec) return clamp((lead - f.startSec) / Math.max(0.05, f.tier1Sec - f.startSec), 0, 1);
-    if (lead < f.tier2Sec) return 1 + (lead - f.tier1Sec) / Math.max(0.05, f.tier2Sec - f.tier1Sec);
-    return 2 + clamp((lead - f.tier2Sec) / Math.max(0.05, f.tier3Sec - f.tier2Sec), 0, 1);
   }
 
   /** Dousing: a big burst of water off every burning letter and the caret. */
@@ -499,7 +497,7 @@ export class TypingScene implements Scene {
       this.game.saveProfile();
     }
     this.game.synth.fireRoar(0, 0);
-    this.game.goto('tally', { log, breakdown, snapped: this.snapped, burned: [...this.everBurned] });
+    this.game.goto('tally', { log, breakdown, snapped: this.snapped });
   }
 
   private finishIntro(now: number) {

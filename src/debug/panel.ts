@@ -1,6 +1,6 @@
 import { Pane } from 'tweakpane';
 import type { Game } from '../game';
-import { T, exportTuning, importTuning, resetTuning, saveTuning } from '../tuning';
+import { T, changedTuning, exportTuning, importTuning, persistableTuning, resetTuning } from '../tuning';
 
 const OPTIONS: Record<string, Record<string, unknown>> = {
   'run.wordList': { 'english-200': 'english-200', 'english-500': 'english-500', hemingway: 'hemingway' },
@@ -41,12 +41,41 @@ export function createPanel(game: Game) {
   live.addBinding(game.stats, 'wpm', { readonly: true, format: (v: number) => v.toFixed(1) });
   live.addBinding(game.stats, 'baseline', { readonly: true, format: (v: number) => v.toFixed(1) });
 
-  const actions = pane.addFolder({ title: 'actions', expanded: true });
-  actions.addButton({ title: 'save tuning (persists)' }).on('click', () => saveTuning());
-  actions.addButton({ title: 'reset tuning to defaults' }).on('click', () => {
+  // Tweaks: see what you've changed, make it permanent (writes src/tuning.ts), or undo back to it.
+  const tweaks = pane.addFolder({ title: 'tweaks', expanded: true });
+  const tw = { changed: 'none', status: '' };
+  tweaks.addBinding(tw, 'changed', { readonly: true, multiline: true, rows: 3 });
+  tweaks.addBinding(tw, 'status', { readonly: true });
+  const refreshChanged = () => {
+    const c = changedTuning();
+    tw.changed = c.length ? `${c.length}: ${c.join(', ')}` : 'none';
+  };
+  setInterval(refreshChanged, 400);
+  if (import.meta.env.DEV) {
+    tweaks.addButton({ title: 'make permanent (write to tuning.ts)' }).on('click', async () => {
+      const c = changedTuning();
+      if (!c.length) {
+        tw.status = 'nothing to save';
+        return;
+      }
+      tw.status = 'saving…';
+      try {
+        const res = await fetch('/__tuning/save', { method: 'POST', body: JSON.stringify(persistableTuning()) });
+        const data = await res.json();
+        tw.status = res.ok ? `saved ${data.changed.length} to tuning.ts (reloading)` : `failed: ${data.error}`;
+      } catch (e) {
+        tw.status = `failed: ${e}`;
+      }
+    });
+  }
+  tweaks.addButton({ title: 'undo tweaks (back to saved values)' }).on('click', () => {
     resetTuning();
     pane.refresh();
+    refreshChanged();
+    tw.status = 'reset to saved values';
   });
+
+  const actions = pane.addFolder({ title: 'actions', expanded: false });
   actions.addButton({ title: 'copy tuning JSON' }).on('click', () => navigator.clipboard?.writeText(exportTuning()));
   actions.addButton({ title: 'paste tuning JSON' }).on('click', async () => {
     try {
