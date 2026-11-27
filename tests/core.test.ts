@@ -11,7 +11,6 @@ import { aheadBonus, defaultRules, letterChips, perfectWord, streakBonus, wrongW
 import { RaceDirector, type DirectorParams } from '../src/core/pace/director';
 import { FireMeter, type FireMeterParams } from '../src/core/pace/fireMeter';
 import { RunState } from '../src/core/level/level';
-import { launchSchedule } from '../src/core/scoring/schedule';
 
 const engine = (words: string[], seconds = 30) =>
   new TypingEngine(new SequenceSource(words), makeRng(1), { seconds, maxExtra: 8 });
@@ -151,23 +150,6 @@ describe('deleting like monkeytype', () => {
     e.input('back', undefined, 500);
     expect(e.keysTotal).toBe(3);
     expect(e.keysCorrect).toBe(2);
-  });
-});
-
-describe('tally schedule', () => {
-  it('starts slow, accelerates, and lands near the target duration for any run size', () => {
-    for (const n of [20, 45, 90]) {
-      const t = launchSchedule(n, 0.62, 4.2, 0.014, 0.97);
-      expect(t).toHaveLength(n);
-      expect(t[1] - t[0]).toBeCloseTo(0.62, 5);
-      expect(t[n - 1]).toBeLessThan(4.3);
-      expect(t[n - 1]).toBeGreaterThan(3.5);
-      for (let i = 2; i < n; i++) expect(t[i] - t[i - 1]).toBeLessThanOrEqual(t[i - 1] - t[i - 2] + 1e-9);
-    }
-  });
-  it('a tiny run just plays slowly', () => {
-    const t = launchSchedule(4, 0.62, 4.2, 0.014, 0.97);
-    expect(t[3]).toBeLessThan(2);
   });
 });
 

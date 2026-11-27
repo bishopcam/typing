@@ -179,18 +179,27 @@ const defaults = {
   tally: {
     fontSize: 40,
     startDelayMs: 450,
-    // Launches start slow enough to follow the first word, then accelerate so any run takes ~durationSec.
-    // Deliberately on the slow side: type "faster" to speed it up, "skip" to jump to the score.
-    durationSec: 12,
-    firstGapMs: 2000, // room to watch the first word score letter by letter
-    beatShare: 0.75, // share of a word's launch gap spent playing out its scoring beats
-    beatMaxMs: 260, // slowest beat (letter pop) in the scoring sequence
-    popMinMs: 22, // below this per-beat time, words score instantly with no number pops
-    minGapMs: 14,
-    maxAccel: 0.97, // gap ratio between launches is at most this (always speeds up a little)
-    timeScaleStart: 0.6, // physics in slow motion for the first word
-    timeScaleEnd: 1.0,
-    timeScaleHot: 1.5, // end speed for a hot run
+    // Pacing + excitement come from the tally plan (core/scoring/tallyPlan.ts). Hype = score ÷ level goal (log
+    // scale): a typical run stays calm, clearing the goal in one run is the full show, 5× the goal goes extreme.
+    firstGapMs: 900, // time on the first word, to read how scoring works
+    baseGapMs: 420, // an ordinary word outside a streak
+    streakAccel: 0.84, // each word deeper in a perfect streak plays this much faster...
+    streakAccelCap: 10, // ...for up to this many words
+    missGapMs: 650, // a missed word breaks the rhythm and gets its own beat
+    missMinMs: 280, // ...and keeps at least this long even when the tally is squeezed
+    minGapMs: 40,
+    budgetSec: 5, // the whole launch phase fits in this (calm run)...
+    budgetHypeSec: 6.5, // ...or this (full-hype run)
+    hypeFrom: 0.2, // score ÷ goal where any hype starts
+    hypeFull: 1.0, // score ÷ goal for the full show (cleared in one run)
+    hypeMax: 2.2, // cap (5× goal ≈ 2): beyond full, things get extreme
+    heatGain: 0.07, // local heat per word (× word impact × streak)
+    heatDecay: 0.9,
+    heatFizzle: 0.35, // what a miss leaves of the heat
+    fullDetailMs: 260, // beats at least this long show letter and mult pops
+    briefDetailMs: 90, // ...at least this long show the word's score; shorter ones just tick
+    beatShare: 0.7, // share of a word's beat spent playing out its letters and mult
+    timeScaleHeat: 0.5, // flight speeds up by this much at full heat
     gravity: 2.1, // × screen height per s²
     launchVx: 0.55, // × screen width per s
     launchVy: 1.25, // × screen height per s
@@ -206,19 +215,18 @@ const defaults = {
     countOnExit: false,
     fasterMult: 2, // each typed "faster" multiplies the tally speed by this
     speedMax: 16,
-    rainbowFrom: 0.45,
+    rainbowFrom: 0.6,
     popHold: 2.5, // a pop stays up this many beats (so it's readable at the pace the tally is going)
-    revealGapMs: 650, // gap between the staged end reveals (total, race, progress, result, menu)
+    revealGapMs: 600, // gap between the staged end reveals at full hype (calm runs go quicker)
     litHeat: 0.4, // letters that burned during the run keep burning this much in flight
-    flairMin: 0.3, // share of the escalation a weak run still gets...
-    flairCurve: 1.4, // ...ramping to full when one run reaches the level goal
     finalHoldMs: 900,
   },
   counter: {
     fontSize: 54,
     spring: 160, // reel spring stiffness
-    damping: 14,
+    damping: 14, // when hot (calm counters are critically damped: no wobble)
     growMax: 0.45,
+    fitChars: 6, // past this many characters a counter shrinks to keep its width
     shakeMax: 4,
     punch: 0.3,
     burnFrom: 0.6, // heat where counters catch fire

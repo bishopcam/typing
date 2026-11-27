@@ -264,6 +264,35 @@ export class Synth {
     src.stop(t + 0.45);
   }
 
+  /** A missed word in the tally: a dull falling thud (a deflating "bwomp"), the opposite of a tick. */
+  dud() {
+    const ctx = this.ready();
+    if (!ctx || !T.audio.tally || !this.noise) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(190, t);
+    o.frequency.exponentialRampToValueAtTime(70, t + 0.22);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, t);
+    lp.frequency.exponentialRampToValueAtTime(220, t + 0.22);
+    const g = ctx.createGain();
+    this.env(g, t, 0.16, 0.004, 0.24);
+    o.connect(lp).connect(g).connect(this.master!);
+    o.start(t);
+    o.stop(t + 0.3);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 300;
+    const g2 = ctx.createGain();
+    this.env(g2, t, 0.12, 0.002, 0.08);
+    src.connect(f).connect(g2).connect(this.master!);
+    src.start(t, Math.random() * 0.3, 0.1);
+  }
+
   /** A missed word shattering: a short low crunch plus a brittle crack. Rate-limited. */
   private lastCrunch = 0;
   crunch() {
