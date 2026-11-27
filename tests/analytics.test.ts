@@ -3,7 +3,7 @@ import { makeRng } from '../src/core/rng';
 import { SequenceSource } from '../src/core/words/source';
 import { TypingEngine } from '../src/core/typing/engine';
 import {
-  RunTracker, addRun, consistency, emptyAnalytics, importMonkeytype, parse, report, serialize, summarize, type RunSummary,
+  RunTracker, addRun, consistency, emptyAnalytics, parse, report, serialize, summarize, type RunSummary,
 } from '../src/core/analytics/analytics';
 
 function playRun(words: string[], msPerKey: number, typo = false) {
@@ -79,18 +79,5 @@ describe('analytics', () => {
     const r = report(data, 10);
     expect(r.quitRate).toBe(30);
     expect(r.wpm).toBe(86); // median of the 7 kept runs (83..89)
-  });
-
-  it('summarizes a monkeytype export without keeping the rows', () => {
-    const head = '_id,isPb,wpm,acc,rawWpm,consistency,charStats,mode,mode2,quoteLength,restartCount,testDuration,afkDuration,incompleteTestSeconds,punctuation,numbers,language,funbox,difficulty,lazyMode,blindMode,bailedOut,tags,timestamp';
-    const rows = Array.from({ length: 40 }, (_, i) =>
-      `id${i},false,${70 + i},96,${70 + i},75,1;0;0;0,time,30,-1,2,30,0,20,false,false,english,,normal,false,false,false,,${1700000000000 + i * 1000}`,
-    );
-    rows.push('zz,false,200,100,200,90,1;0;0;0,words,10,-1,0,5,0,0,false,false,english_450k,,normal,false,false,false,,1700000999000');
-    const x = importMonkeytype([head, ...rows].join('\n'))!;
-    expect(x.runs).toBe(40); // the words-mode row is ignored
-    expect(x.restartsPerRun).toBe(2);
-    expect(x.abandonedTimeShare).toBeCloseTo(0.4, 1);
-    expect(x.suggestedBaseline).toBeLessThan(x.medianWpm);
   });
 });

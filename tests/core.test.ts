@@ -219,7 +219,7 @@ describe('pace', () => {
   });
 });
 
-const PP: ProfileParams = { alphaUp: 0.35, alphaDown: 0.08, maxDropPct: 0.03, defaultWpm: 50, defaultPerfectRate: 0.85, partialWeight: 0.5, partialMinSec: 8 };
+const PP: ProfileParams = { alphaUp: 0.35, alphaDown: 0.08, maxDropPct: 0.03, defaultWpm: 50, defaultPerfectRate: 0.85 };
 
 describe('profile', () => {
   it('rises fast and falls slowly with a drop cap', () => {

@@ -5,8 +5,6 @@
  * Anti-sandbagging:
  *  - asymmetric average: rises fast when you beat it, falls slowly when you don't, with a per-run drop cap
  *  - the baseline is snapshotted at the start of a roguelike run and never changes mid-run (see level/level.ts)
- *  - runs you abandon (after `partialMinSec`) still count, at `partialWeight`: otherwise restarting the
- *    slow ones would keep inflating the ghost (the monkeytype export shows ~3 restarts per kept test)
  */
 
 export interface RunRecord {
@@ -14,7 +12,7 @@ export interface RunRecord {
   acc: number;
   perfectRate: number;
   t: number;
-  kind: 'run' | 'intro' | 'partial';
+  kind: 'run' | 'intro';
 }
 
 export interface ProfileParams {
@@ -24,15 +22,13 @@ export interface ProfileParams {
   maxDropPct: number;
   defaultWpm: number;
   defaultPerfectRate: number;
-  partialWeight: number;
-  partialMinSec: number;
 }
 
-export function nextBaseline(prev: number | null, wpm: number, p: ProfileParams, weight = 1): number {
+export function nextBaseline(prev: number | null, wpm: number, p: ProfileParams): number {
   if (prev === null) return wpm;
-  if (wpm >= prev) return prev + p.alphaUp * weight * (wpm - prev);
-  const eased = prev + p.alphaDown * weight * (wpm - prev);
-  return Math.max(eased, prev * (1 - p.maxDropPct * weight));
+  if (wpm >= prev) return prev + p.alphaUp * (wpm - prev);
+  const eased = prev + p.alphaDown * (wpm - prev);
+  return Math.max(eased, prev * (1 - p.maxDropPct));
 }
 
 export class SkillProfile {
@@ -45,9 +41,8 @@ export class SkillProfile {
 
   record(r: RunRecord, p: ProfileParams) {
     this.history.push(r);
-    // only the last few are needed (perfect rate); per-run detail lives in analytics now
     if (this.history.length > 30) this.history.splice(0, this.history.length - 30);
-    this.baseline = nextBaseline(this.baseline, r.wpm, p, r.kind === 'partial' ? p.partialWeight : 1);
+    this.baseline = nextBaseline(this.baseline, r.wpm, p);
   }
 
   /** Baseline to lock in for a new roguelike run. */

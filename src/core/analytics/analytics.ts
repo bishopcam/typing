@@ -12,10 +12,8 @@
  *  - `days`: one row per day played, capped at DAYS rows (old days just drop off).
  *  - `keys`: a personal timing model — a running average interval per letter and per letter pair, plus
  *    error rates per letter. This is what a personal WeightedPace / difficulty model will read.
- *  - `ext`: a one-off summary imported from monkeytype (never the raw rows).
  *
- * Restarts and quits are recorded too (outcome 'quit'), so stats aren't biased toward the runs you kept —
- * the monkeytype export shows how strong that bias gets (about 3 restarts per kept test).
+ * Quits (tab restart / esc) are logged too, with outcome 'quit'.
  */
 import type { RunLog } from '../typing/engine';
 
@@ -81,26 +79,6 @@ export interface KeyModel {
   bi: Record<string, [number, number]>;
 }
 
-export interface ExternalSummary {
-  source: 'monkeytype';
-  importedAt: number;
-  runs: number;
-  medianWpm: number;
-  p25Wpm: number;
-  p75Wpm: number;
-  bestWpm: number;
-  medianAcc: number;
-  medianCons: number;
-  /** Restarted tests per kept test, and share of typing time spent in restarted tests. */
-  restartsPerRun: number;
-  abandonedTimeShare: number;
-  /** Median WPM of the most recent 100 runs, and of the first 100 (the trend). */
-  recentMedian: number;
-  earlyMedian: number;
-  /** A suggested starting ghost pace, corrected for the restart bias. */
-  suggestedBaseline: number;
-}
-
 export interface AnalyticsData {
   v: number;
   runs: RunSummary[];
@@ -116,7 +94,6 @@ export interface AnalyticsData {
   };
   days: DayRow[];
   keys: KeyModel;
-  ext: ExternalSummary | null;
 }
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -230,7 +207,6 @@ export function emptyAnalytics(): AnalyticsData {
     life: { started: 0, done: 0, snaps: 0, quits: 0, secs: 0, keys: 0, errors: 0, wpmHist: new Array(WPM_BINS).fill(0) },
     days: [],
     keys: { ch: {}, bi: {} },
-    ext: null,
   };
 }
 
@@ -337,7 +313,6 @@ export function parse(raw: unknown): AnalyticsData {
     life: { ...base.life, ...(d.life ?? {}) },
     days: Array.isArray(d.days) ? d.days : [],
     keys: { ch: d.keys?.ch ?? {}, bi: d.keys?.bi ?? {} },
-    ext: d.ext ?? null,
   };
 }
 
@@ -390,50 +365,5 @@ export function report(data: AnalyticsData, n = 20) {
     slowKeys,
     slowPairs,
     lifetime: data.life,
-    external: data.ext,
-  };
-}
-
-/**
- * Summarize a monkeytype results.csv export into one small record (the rows themselves are not kept).
- * Uses 30-second English tests without punctuation or numbers, the closest match to this game.
- */
-export function importMonkeytype(csv: string, now = Date.now()): ExternalSummary | null {
-  const lines = csv.trim().split(/\r?\n/);
-  if (lines.length < 2) return null;
-  const head = lines[0].split(',');
-  const col = (name: string) => head.indexOf(name);
-  const need = ['wpm', 'acc', 'consistency', 'mode', 'mode2', 'language', 'punctuation', 'numbers', 'funbox', 'restartCount', 'incompleteTestSeconds', 'timestamp'];
-  if (need.some((n) => col(n) < 0)) return null;
-  const rows = lines.slice(1).map((l) => l.split(','));
-  const pick = rows.filter(
-    (r) =>
-      r[col('mode')] === 'time' && r[col('mode2')] === '30' && r[col('language')] === 'english' &&
-      r[col('punctuation')] === 'false' && r[col('numbers')] === 'false' && !r[col('funbox')],
-  );
-  if (pick.length < 5) return null;
-  pick.sort((a, b) => Number(a[col('timestamp')]) - Number(b[col('timestamp')]));
-  const num = (r: string[], c: string) => Number(r[col(c)]);
-  const wpm = pick.map((r) => num(r, 'wpm'));
-  const recent = wpm.slice(-100);
-  const restarts = pick.reduce((a, r) => a + num(r, 'restartCount'), 0);
-  const incomplete = pick.reduce((a, r) => a + num(r, 'incompleteTestSeconds'), 0);
-  const p25recent = pct(recent, 0.25);
-  return {
-    source: 'monkeytype',
-    importedAt: Math.floor(now / 60000),
-    runs: pick.length,
-    medianWpm: r1(median(wpm)),
-    p25Wpm: r1(pct(wpm, 0.25)),
-    p75Wpm: r1(pct(wpm, 0.75)),
-    bestWpm: r1(Math.max(...wpm)),
-    medianAcc: r1(median(pick.map((r) => num(r, 'acc')))),
-    medianCons: r1(median(pick.map((r) => num(r, 'consistency')))),
-    restartsPerRun: r1(restarts / pick.length),
-    abandonedTimeShare: Math.round((incomplete / (incomplete + pick.length * 30)) * 100) / 100,
-    recentMedian: r1(median(recent)),
-    earlyMedian: r1(median(wpm.slice(0, 100))),
-    // kept tests skew fast (slow ones got restarted), so start the ghost at the recent 25th percentile
-    suggestedBaseline: r1(p25recent),
   };
 }

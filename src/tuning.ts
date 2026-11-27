@@ -68,8 +68,6 @@ const defaults = {
     maxDropPct: 0.03,
     defaultWpm: 50,
     defaultPerfectRate: 0.85,
-    partialWeight: 0.5, // abandoned runs still move the ghost's pace, at this weight
-    partialMinSec: 8, // ...if you typed at least this long before quitting
   },
   tension: {
     halfLifeMs: 200,

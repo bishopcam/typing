@@ -1,28 +1,20 @@
 /**
- * Read an analytics export (tuning panel → "download analytics JSON") or a monkeytype results.csv and
- * print a tuning report.
+ * Read an analytics export (tuning panel → "download analytics JSON") and print a tuning report.
  *   npm run analytics -- ~/Downloads/typing-analytics-2026-11-27.json
- *   npm run analytics -- ~/Downloads/results.csv
  */
 import { readFileSync } from 'node:fs';
-import { importMonkeytype, parse, report } from '../src/core/analytics/analytics';
+import { parse, report } from '../src/core/analytics/analytics';
 
 const file = process.argv[2];
 if (!file) {
-  console.log('usage: npm run analytics -- <analytics.json | results.csv>');
+  console.log('usage: npm run analytics -- <analytics.json>');
   process.exit(1);
 }
 const text = readFileSync(file, 'utf8');
 
-if (file.endsWith('.csv')) {
-  const x = importMonkeytype(text);
-  console.log(x ? x : 'no 30s english tests found');
-  process.exit(0);
-}
-
 const data = parse(JSON.parse(text));
 const r = report(data, 50);
-console.log('last 50 runs:', { ...r, lifetime: undefined, external: undefined });
+console.log('last 50 runs:', { ...r, lifetime: undefined });
 console.log('lifetime:', { ...r.lifetime, wpmHist: undefined });
 
 // average lead over the ghost at each second of a run (from the race traces) — shows the shape of the race:
@@ -46,4 +38,3 @@ for (const s of data.runs.slice(-15)) {
       `ghost ${s.ghost}  lead ${s.lead.join('/')}s  ahead ${s.ahead}%  tiers ${s.tiers.join('/')}  goal ${s.goal}%`,
   );
 }
-if (data.ext) console.log('\nmonkeytype:', data.ext);

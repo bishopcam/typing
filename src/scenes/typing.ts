@@ -528,21 +528,12 @@ export class TypingScene implements Scene {
     this.game.recordRun(s, log);
   }
 
-  /**
-   * Quitting (tab restart, esc) mid-run is recorded as a 'quit', and if you'd typed long enough it still
-   * nudges the ghost's pace at reduced weight — so restarting the slow ones can't quietly inflate it.
-   */
+  /** Quitting mid-run (tab restart, esc) is logged in analytics as a 'quit'. */
   private recordQuit(t: number) {
     if (this.mode !== 'run' || !this.eng.started || this.done || this.snapping) return;
     const now = Math.max(t, performance.now());
-    const el = this.eng.elapsed(now);
-    if (el < 1500) return; // a false start isn't a run
-    const log = this.eng.log(now);
-    this.recordAnalytics('quit', log, 0, now);
-    if (el / 1000 >= T.profile.partialMinSec && log.wpm > 5) {
-      this.game.profile.record({ wpm: log.wpm, acc: log.acc, perfectRate: log.perfectRate, t: Date.now(), kind: 'partial' }, T.profile);
-      this.game.saveProfile();
-    }
+    if (this.eng.elapsed(now) < 1500) return; // a false start isn't a run
+    this.recordAnalytics('quit', this.eng.log(now), 0, now);
   }
 
   private finishIntro(now: number) {

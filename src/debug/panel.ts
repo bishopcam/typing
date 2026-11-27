@@ -1,6 +1,6 @@
 import { Pane } from 'tweakpane';
 import type { Game } from '../game';
-import { importMonkeytype, report, serialize } from '../core/analytics/analytics';
+import { report, serialize } from '../core/analytics/analytics';
 import { T, changedTuning, exportTuning, importTuning, persistableTuning, resetTuning } from '../tuning';
 
 const OPTIONS: Record<string, Record<string, unknown>> = {
@@ -76,15 +76,14 @@ export function createPanel(game: Game) {
     tw.status = 'reset to saved values';
   });
 
-  // Analytics: a live summary of recent runs for tuning, plus export / monkeytype import / reset.
+  // Analytics: a live summary of recent runs for tuning, plus export / reset.
   const an = pane.addFolder({ title: 'analytics (last 20 runs)', expanded: false });
-  const av = { race: '', you: '', heat: '', keys: '', life: '', monkeytype: 'not imported', status: '' };
+  const av = { race: '', you: '', heat: '', keys: '', life: '', status: '' };
   an.addBinding(av, 'race', { readonly: true, multiline: true, rows: 5 });
   an.addBinding(av, 'you', { readonly: true, multiline: true, rows: 4 });
   an.addBinding(av, 'heat', { readonly: true, multiline: true, rows: 2 });
   an.addBinding(av, 'keys', { readonly: true, multiline: true, rows: 4 });
   an.addBinding(av, 'life', { readonly: true, multiline: true, rows: 3 });
-  an.addBinding(av, 'monkeytype', { readonly: true, multiline: true, rows: 6 });
   an.addBinding(av, 'status', { readonly: true });
   const refreshAnalytics = () => {
     if (!an.expanded) return; // only computed while you're looking at it
@@ -115,16 +114,6 @@ export function createPanel(game: Game) {
       `${Math.round(L.secs / 60)} min · ${L.keys} keys · ${L.keys ? ((L.errors / L.keys) * 100).toFixed(1) : 0}% wrong`,
       `stored ${(serialize(game.analytics).length / 1024).toFixed(1)} KB`,
     ].join('\n');
-    const x = r.external;
-    if (x)
-      av.monkeytype = [
-        `${x.runs} tests · best ${x.bestWpm}`,
-        `median ${x.medianWpm} (now ${x.recentMedian}, was ${x.earlyMedian})`,
-        `acc ${x.medianAcc}% · cons ${x.medianCons}%`,
-        `${x.restartsPerRun} restarts per kept test`,
-        `${Math.round(x.abandonedTimeShare * 100)}% of time in restarted tests`,
-        `suggested ghost ${x.suggestedBaseline} wpm`,
-      ].join('\n');
   };
   setInterval(refreshAnalytics, 1500);
   an.addButton({ title: 'copy analytics JSON' }).on('click', () => {
@@ -137,36 +126,6 @@ export function createPanel(game: Game) {
     a.download = `typing-analytics-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
-  });
-  an.addButton({ title: 'import monkeytype results.csv' }).on('click', () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.csv,text/csv';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const ext = importMonkeytype(await file.text());
-      if (!ext) {
-        av.status = 'no 30s english tests found in that file';
-        return;
-      }
-      game.analytics.ext = ext; // just the summary; the rows aren't kept
-      game.saveAnalytics();
-      av.status = `imported ${ext.runs} monkeytype tests`;
-      refreshAnalytics();
-    };
-    input.click();
-  });
-  an.addButton({ title: 'use monkeytype pace as ghost baseline' }).on('click', () => {
-    const x = game.analytics.ext;
-    if (!x) {
-      av.status = 'import a monkeytype CSV first';
-      return;
-    }
-    game.profile.baseline = x.suggestedBaseline;
-    game.saveProfile();
-    av.status = `ghost baseline set to ${x.suggestedBaseline} wpm`;
-    refreshAnalytics();
   });
   an.addButton({ title: 'reset analytics' }).on('click', () => {
     game.resetAnalytics();
