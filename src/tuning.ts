@@ -259,18 +259,6 @@ const defaults = {
     maxSwallowMs: 900, // never swallow longer than this after a scene change
   },
   /** Fire lab (debug screen): open it from the panel's actions. */
-  // Glowing: past the glow mark, before the fire lights. Letters warm toward the tint; sparks pop off the
-  // newest letters, more often the closer the meter is to the fire mark.
-  glow: {
-    tint: '#ffd98a', // glow-tier letters
-    mix: 0.55, // how far letters shift toward the tint
-    sparkRate: 10, // sparks per second just before the fire lights (∝ closeness²)
-    sparkLife: 0.5, // seconds
-    sparkRise: 220, // upward speed (px/s)
-    sparkSpread: 140, // sideways speed range (px/s)
-    sparkGravity: 500,
-    sparkSize: 1.5, // × fire.cell
-  },
   // The four flame stages, each tuned on its own (fire lab). The fire blends between neighbouring stages
   // as the meter climbs: ember just past the fire mark, then flame, violet, and jet at the top.
   fireEmber: {
@@ -282,6 +270,16 @@ const defaults = {
     flicker: 0.12, // chance a letter's block blinks out each step
     blur: 10, // soft glow over the flame tops
     alpha: 0.55, // the chunky block layer
+    // ember only: the letter colour once the meter passes the glow mark, and the sparks that pop off
+    // the newest letters before the fire lights (more often the closer it is to the fire mark)
+    tint: '#ffd98a',
+    tintMix: 0.55, // how far letters shift toward the tint
+    sparkRate: 10, // sparks per second just before the fire lights (∝ closeness²)
+    sparkLife: 0.5, // seconds
+    sparkRise: 220, // upward speed (px/s)
+    sparkSpread: 140, // sideways speed range (px/s)
+    sparkGravity: 500,
+    sparkSize: 1.5, // × fire.cell
   },
   fireFlame: {
     cool: 0.14,
@@ -316,8 +314,7 @@ const defaults = {
   lab: {
     labLevel: 1, // 1 = the stage exactly as it burns in a run; lower fades it toward a smoulder
     labTier: 1, // 0 ember, 1 flame, 2 violet, 3 jet (fractions blend); single-stage view
-    labAll: true, // show every stage at once (plain, glow, ember, flame, violet, jet), each its own layer
-    labGlow: 0.7, // glow row: how close to lighting (0 = just glowing, 1 = about to catch; sparks ∝ this²)
+    labAll: true, // show every stage at once (plain, ember, flame, violet, jet), each its own layer
     labCycle: false, // sweep through all tiers automatically
     labSound: true,
   },

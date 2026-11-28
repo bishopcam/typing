@@ -23,9 +23,10 @@ const TIERS: Stops[] = [
 /** Tuning sections for each flame stage, in order (ember, flame, violet, jet). */
 export const FLAME_STAGES = ['fireEmber', 'fireFlame', 'fireViolet', 'fireJet'] as const;
 export const FLAME_NAMES = ['ember', 'flame', 'violet', 'jet'] as const;
-export type FlameProfile = (typeof T)['fireEmber'];
+/** The settings every stage has (ember's extra tint/spark settings aren't blended). */
+export type FlameProfile = (typeof T)['fireFlame'];
 
-const blended = { ...T.fireEmber };
+const blended = { ...T.fireFlame };
 /** The flame settings at a (fractional) stage 0..3, blended between neighbouring stages. */
 export function flameProfile(stage: number): FlameProfile {
   const s = Math.max(0, Math.min(FLAME_STAGES.length - 1, stage));
@@ -219,9 +220,9 @@ export class PixelFire {
     return lutColor(this.lut, heat);
   }
 
-  /** A spark popping off a glowing letter at (x, y), just before it catches (tuned in T.glow). */
+  /** A spark popping off a glowing letter at (x, y), just before it catches (tuned in T.fireEmber). */
   spark(x: number, y: number, fontSize: number) {
-    const g = T.glow;
+    const g = T.fireEmber;
     const c = T.fire.cell;
     const n = 1 + (Math.random() < 0.35 ? 1 : 0);
     for (let i = 0; i < n; i++) {

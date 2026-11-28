@@ -31,7 +31,7 @@ interface Glyph {
 
 /**
  * Debug screen for tuning the fire without having to type ahead of the ghost. By default it shows every
- * stage at once, top to bottom: jet, violet, flame, ember, glowing (with sparks), plain. Each flame stage
+ * stage at once, top to bottom: jet, violet, flame, ember (with its tint and sparks), plain. Each flame stage
  * burns on its own fire layer, so every setting (speed, blur and alpha included) shows side by side; tune
  * them in the panel's "fire lab" folder. Turn off `labAll` for one stage at a time on the game's own fire
  * (1-4 picks it, 0 goes back to all). Space douses, Esc goes back to the title.
@@ -58,7 +58,7 @@ export class FireLabScene implements Scene {
     this.hud = new GlyphText(game.glyphs);
     this.hud2 = new GlyphText(game.glyphs);
     this.info = new GlyphText(game.glyphs);
-    for (let i = 0; i < 6; i++) this.labels.push(new GlyphText(game.glyphs));
+    for (let i = 0; i < 5; i++) this.labels.push(new GlyphText(game.glyphs));
     for (const f of this.fires) this.fireLayer.addChild(f.root);
     this.root.addChild(this.fireLayer, this.halo.root, this.pool.root, this.drips.root, this.hud, this.hud2, this.info, this.meter.root, ...this.labels);
   }
@@ -142,14 +142,14 @@ export class FireLabScene implements Scene {
     const adv = this.game.glyphs.adv * size;
     const gap = Math.max(size * 2.2, Math.min(H * 0.12, size * 3.4));
     const x0 = (W - ROW.length * adv) / 2;
-    const top = H * 0.9 - gap * 6;
+    const rowNames = ['jet', 'violet', 'flame', 'ember', 'plain'];
+    const top = H * 0.9 - gap * rowNames.length;
     const white = hex(T.text.colTyped);
     const light = hex(T.fire.letterTint);
-    const glowCol = mixColor(white, hex(T.glow.tint), T.glow.mix);
-    const rowNames = ['jet', 'violet', 'flame', 'ember', 'glowing', 'plain'];
+    const emberCol = mixColor(white, hex(T.fireEmber.tint), T.fireEmber.tintMix);
     rowNames.forEach((name, r) => {
       const y = top + (r + 0.5) * gap;
-      const stage = 3 - r; // rows 0..3 are jet..ember; 4 glowing, 5 plain
+      const stage = 3 - r; // rows 0..3 are jet..ember; 4 plain
       const glyphs: Glyph[] = [];
       [...ROW].forEach((ch, i) => {
         if (ch !== ' ') glyphs.push({ ch, x: x0 + (i + 0.5) * adv, y });
@@ -167,13 +167,11 @@ export class FireLabScene implements Scene {
             this.halo.get(g.ch, g.x, g.y + size * 0.02, size * 1.14, 0x000000, T.fire.halo * level);
             fire.seedGlyph(this.game.glyphs, g.ch, g.x, g.y, size, heat);
           }
-          this.pool.get(g.ch, g.x, g.y, size, mixColor(white, light, level), 1);
+          // ember letters take the ember tint; hotter stages the burning-letter tint
+          this.pool.get(g.ch, g.x, g.y, size, stage === 0 ? mixColor(emberCol, light, level * 0.3) : mixColor(white, light, level), 1);
         }
-      } else if (r === 4) {
-        for (const g of glyphs) this.pool.get(g.ch, g.x, g.y, size, glowCol, 1);
-        // sparks off the glowing row, as just before the fire lights
-        const rate = T.glow.sparkRate * T.lab.labGlow * T.lab.labGlow;
-        if (Math.random() < rate * (dtMs / 1000)) {
+        // ember sparks, as just before the fire lights
+        if (stage === 0 && Math.random() < T.fireEmber.sparkRate * (dtMs / 1000)) {
           const g = glyphs[Math.floor(Math.random() * glyphs.length)];
           this.fires[0].spark(g.x, g.y, size);
         }
@@ -185,7 +183,7 @@ export class FireLabScene implements Scene {
     this.meter.root.visible = false;
     this.info.visible = false;
     this.hud.visible = false;
-    return [x0 + ROW.length * adv, top + 5.5 * gap, size];
+    return [x0 + ROW.length * adv, top + (rowNames.length - 0.5) * gap, size];
   }
 
   /** One stage (or a blend) on the game's own fire, with its settings read out. */

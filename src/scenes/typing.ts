@@ -401,7 +401,7 @@ export class TypingScene implements Scene {
     }
     // building toward fire (glowing, not yet burning): sparse sparks pop off your letters
     const pre = heat > 1 && heat < 2 ? heat - 1 : 0;
-    if (pre > 0 && Math.random() < T.glow.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
+    if (pre > 0 && Math.random() < T.fireEmber.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
     // sound: the roar follows the fire; a soft fizzle if it dies because you fell back (not a typo)
     this.game.synth.fireRoar(this.fireLevel, fire.tierShown);
     if (this.fireLevel > 0) this.game.synth.crackle(this.fireLevel, dtMs / 1000);
@@ -417,7 +417,7 @@ export class TypingScene implements Scene {
       if (Math.random() < f.dripRate * cold * (dtMs / 1000)) this.drip();
     }
 
-    const glow = hex(T.glow.tint);
+    const glow = hex(T.fireEmber.tint);
     const light = hex(f.letterTint);
     const core = flameProfile(stage).core;
     const now = performance.now();
@@ -431,7 +431,7 @@ export class TypingScene implements Scene {
       const age = now - (w.charT[g.ci] ?? now);
       const fresh = 1 - smoothstep(holdMs * 0.4, holdMs, age); // burning fades as the letter ages
       if (tier === 1) {
-        g.color = mixColor(g.color, glow, T.glow.mix);
+        g.color = mixColor(g.color, glow, T.fireEmber.tintMix);
         continue;
       }
       const b = ((tier - 1) / 3) * fresh;
