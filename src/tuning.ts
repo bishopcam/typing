@@ -246,7 +246,7 @@ const defaults = {
     width: 330,
     tube: 10.5, // tube height (px)
     bulb: 10.5, // bulb radius (px)
-    markGrowth: 1.5, // each stretch to the next mark is this much longer than the last (1 = even)
+    markGrowth: 1, // each stretch to the next mark is this much longer than the last (1 = even)
     smoothMs: 650, // half-life of the displayed level, so it creeps rather than twitches
     alpha: 0.75,
     colMercury: '#8a2b22',

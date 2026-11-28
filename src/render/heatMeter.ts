@@ -69,7 +69,7 @@ export class HeatMeterView {
     TIER_AT.forEach((at, i) => {
       const mx = x0 + len * meterPosition(at, m.markGrowth);
       const reached = this.shown >= meterPosition(at, m.markGrowth) - 1e-3;
-      g.rect(mx - 2, y + h / 2 - h * 0.6, 4, h * 0.6).fill({ color: colors[i], alpha: reached ? 0.95 : 0.4 });
+      g.rect(mx - 2, y + h / 2 - h * 0.6, 4, h * 0.6).fill({ color: colors[i], alpha: reached ? 1 : 0.8 });
     });
   }
 }
