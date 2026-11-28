@@ -262,53 +262,53 @@ const defaults = {
   // The four flame stages, each tuned on its own (fire lab). The fire blends between neighbouring stages
   // as the meter climbs: ember just past the fire mark, then flame, violet, and jet at the top.
   fireEmber: {
-    cool: 0.19, // cooling per row: lower = taller flames
-    core: 0.61, // how hot the letters burn (brightness / colour reach)
+    cool: 0.4, // cooling per row: lower = taller flames
+    core: 0.49, // how hot the letters burn (brightness / colour reach)
     embers: 8, // loose ember blocks per second
-    drift: 0.35, // sideways wander
+    drift: 0.2, // sideways wander
     speed: 1, // simulation speed (× fire.stepHz)
     flicker: 0.12, // chance a letter's block blinks out each step
     blur: 10, // soft glow over the flame tops
     alpha: 0.55, // the chunky block layer
     // ember only: the letter colour once the meter passes the glow mark, and the sparks that pop off
     // the newest letters before the fire lights (more often the closer it is to the fire mark)
-    tint: '#ffd98a',
-    tintMix: 0.55, // how far letters shift toward the tint
+    tint: '#fd8348',
+    tintMix: 0.65, // how far letters shift toward the tint
     sparkRate: 10, // sparks per second just before the fire lights (∝ closeness²)
-    sparkLife: 0.5, // seconds
+    sparkLife: 0.35, // seconds
     sparkRise: 220, // upward speed (px/s)
-    sparkSpread: 140, // sideways speed range (px/s)
+    sparkSpread: 255, // sideways speed range (px/s)
     sparkGravity: 500,
-    sparkSize: 1.5, // × fire.cell
+    sparkSize: 0.5, // × fire.cell
   },
   fireFlame: {
-    cool: 0.14,
-    core: 0.69,
-    embers: 19,
+    cool: 0.215,
+    core: 1,
+    embers: 10,
     drift: 0.35,
-    speed: 1,
+    speed: 0.25,
     flicker: 0.12,
-    blur: 10,
+    blur: 4,
     alpha: 0.55,
   },
   fireViolet: {
-    cool: 0.1,
-    core: 0.77,
+    cool: 0.09,
+    core: 1,
     embers: 29,
-    drift: 0.35,
-    speed: 1,
+    drift: 0.52,
+    speed: 0.6,
     flicker: 0.12,
-    blur: 10,
+    blur: 2,
     alpha: 0.55,
   },
   fireJet: {
-    cool: 0.033,
-    core: 0.85,
-    embers: 40,
-    drift: 0.05,
+    cool: 0.058,
+    core: 0.75,
+    embers: 0,
+    drift: 1.73472e-18,
     speed: 2,
     flicker: 0.12,
-    blur: 10,
+    blur: 3,
     alpha: 0.55,
   },
   lab: {
