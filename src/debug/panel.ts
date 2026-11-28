@@ -1,6 +1,7 @@
 import { Pane } from 'tweakpane';
 import type { Game } from '../game';
 import { report, serialize } from '../core/analytics/analytics';
+import { FLAME_NAMES, FLAME_STAGES } from '../render/fx/pixelFire';
 import { T, changedTuning, exportTuning, importTuning, persistableTuning, resetTuning } from '../tuning';
 
 const OPTIONS: Record<string, Record<string, unknown>> = {
@@ -16,15 +17,26 @@ const RANGES: Record<string, { min: number; max: number; step?: number }> = {
   'fire.cell': { min: 2, max: 12, step: 1 },
   'lab.labLevel': { min: 0, max: 1, step: 0.01 },
   'lab.labTier': { min: 0, max: 3, step: 0.01 },
+  'meter.markGrowth': { min: 1, max: 3, step: 0.05 },
   'particles.density': { min: 0, max: 3, step: 0.05 },
   'particles.max': { min: 100, max: 50000, step: 100 },
   'leash.limitSec': { min: 1, max: 10, step: 0.1 },
-  'fire.sharpAlpha': { min: 0, max: 1, step: 0.01 },
-  'fire.blur': { min: 0, max: 30, step: 0.5 },
   'text.wordsPerRow': { min: 5, max: 16, step: 1 },
   'audio.master': { min: 0, max: 1, step: 0.01 },
   'modifiers.injectRate': { min: 0, max: 1, step: 0.01 },
   'modifiers.doubleRate': { min: 0, max: 1, step: 0.01 },
+};
+
+/** Ranges for each flame stage's settings (fireEmber … fireJet). */
+const STAGE_RANGES: Record<string, { min: number; max: number; step?: number }> = {
+  cool: { min: 0, max: 0.4, step: 0.005 },
+  core: { min: 0, max: 1, step: 0.01 },
+  embers: { min: 0, max: 150, step: 1 },
+  drift: { min: 0, max: 1, step: 0.01 },
+  speed: { min: 0.25, max: 4, step: 0.05 },
+  flicker: { min: 0, max: 0.6, step: 0.01 },
+  blur: { min: 0, max: 30, step: 0.5 },
+  alpha: { min: 0, max: 1, step: 0.01 },
 };
 
 /** Live tuning panel bound to the T object. Toggle with the backtick key. */
@@ -146,20 +158,30 @@ export function createPanel(game: Game) {
     game.run = null;
     game.goto('title');
   });
-  actions.addButton({ title: 'fire lab (tune the fire)' }).on('click', () => {
-    game.run = null;
-    game.goto('firelab');
-  });
-  actions.addButton({ title: 'douse fire (in fire lab)' }).on('click', () => {
-    const lab = game.current as unknown as { douse?: () => void };
-    if (game.currentName === 'firelab' && lab.douse) lab.douse();
-  });
   actions.addButton({ title: 'title screen' }).on('click', () => {
     game.run = null;
     game.goto('title');
   });
 
+  // fire lab: open it, pick a stage, and tune each flame stage on its own
+  const lab = pane.addFolder({ title: 'fire lab', expanded: false });
+  lab.addButton({ title: 'open fire lab' }).on('click', () => {
+    game.run = null;
+    game.goto('firelab');
+  });
+  lab.addButton({ title: 'douse' }).on('click', () => {
+    const scene = game.current as unknown as { douse?: () => void };
+    if (game.currentName === 'firelab' && scene.douse) scene.douse();
+  });
+  for (const key of Object.keys(T.lab)) lab.addBinding(T.lab, key as keyof typeof T.lab, RANGES[`lab.${key}`] ?? {});
+  FLAME_STAGES.forEach((sec, i) => {
+    const stage = lab.addFolder({ title: `${i + 1} · ${FLAME_NAMES[i]}`, expanded: i === 1 });
+    const obj = T[sec] as Record<string, number>;
+    for (const key of Object.keys(obj)) stage.addBinding(obj, key, STAGE_RANGES[key] ?? {});
+  });
+
   for (const section of Object.keys(T) as (keyof typeof T)[]) {
+    if (section === 'lab' || (FLAME_STAGES as readonly string[]).includes(section)) continue;
     const folder = pane.addFolder({ title: section, expanded: section === 'debug' });
     const obj = T[section] as Record<string, unknown>;
     for (const key of Object.keys(obj)) {

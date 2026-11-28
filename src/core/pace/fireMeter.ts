@@ -71,7 +71,16 @@ export class FireMeter {
   }
 }
 
-/** Where raw heat sits on the thermometer, 0..1 (log scale, so tier marks are evenly spaced). */
-export function meterPosition(raw: number): number {
-  return Math.log2(Math.max(0, raw) + 1) / Math.log2(MAX_RAW + 1);
+/**
+ * Where raw heat sits on the thermometer, 0..1. Each stretch between marks is `growth` times longer than
+ * the one before (1 = evenly spaced), so the tube shows each tier being harder to reach. Within a
+ * stretch it moves on the log scale, so it creeps at a steady visual pace.
+ */
+export function meterPosition(raw: number, growth = 1): number {
+  const heat = Math.min(MAX_TIER, Math.log2(Math.max(0, raw) + 1)); // 0..4, one unit per stretch
+  const seg = Math.min(MAX_TIER - 1, Math.floor(heat));
+  if (growth === 1) return heat / MAX_TIER;
+  const total = (Math.pow(growth, MAX_TIER) - 1) / (growth - 1);
+  const before = (Math.pow(growth, seg) - 1) / (growth - 1);
+  return (before + (heat - seg) * Math.pow(growth, seg)) / total;
 }

@@ -65,6 +65,8 @@ export class Game {
   current: Scene | null = null;
   currentName = '';
   /** Live numbers for the debug panel. */
+  /** Re-reads the tuning panel after code changes a value (set by main; no-op without a panel). */
+  refreshPanel: () => void = () => {};
   readonly stats = { fps: 0, gapMs: 0, tension: 0, ghostWpm: 0, baseline: 0, wpm: 0, director: 'cruise' as string, particles: 0 };
 
   constructor(

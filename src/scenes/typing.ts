@@ -17,6 +17,7 @@ import { mixColor } from '../render/glyphs';
 import type { GlyphState } from '../render/typingView';
 import { TypingView } from '../render/typingView';
 import { HeatMeterView } from '../render/heatMeter';
+import { flameProfile } from '../render/fx/pixelFire';
 import { DouseWatch } from '../core/pace/douseWatch';
 import { RunTracker, summarize, type Outcome } from '../core/analytics/analytics';
 import { T, hex } from '../tuning';
@@ -391,9 +392,12 @@ export class TypingScene implements Scene {
     const heat = live ? this.meter.heat : 0;
     const level = clamp((heat - 1.5) / 2.5, 0, 1); // how big the fire is overall
     this.fireLevel = heat >= 2 ? level : 0;
+    // flame stage: ember just past the fire mark, through flame and violet, to jet at the top (each stage's
+    // look is tuned on its own: fireEmber … fireJet, in the fire lab)
+    const stage = clamp((heat - 2) * 1.5, 0, 3);
     if (heat >= 2) {
-      fire.intensity = Math.max(fire.intensity, level);
-      fire.tier = Math.max(fire.tier, clamp((heat - 2) * 1.5, 0, 3)); // palette: ember -> flame -> violet -> jet
+      fire.intensity = 1;
+      fire.tier = Math.max(fire.tier, stage);
     }
     // building toward fire (glowing, not yet burning): sparse sparks pop off your letters
     const pre = heat > 1 && heat < 2 ? heat - 1 : 0;
@@ -415,7 +419,7 @@ export class TypingScene implements Scene {
 
     const glow = hex(f.glowTint);
     const light = hex(f.letterTint);
-    const core = lerp(f.coreHeat, f.coreHeatMax, level);
+    const core = flameProfile(stage).core;
     const now = performance.now();
     const holdMs = f.burnHoldSec * 1000;
     this.burnt.clear();

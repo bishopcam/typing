@@ -20,6 +20,22 @@ const TIERS: Stops[] = [
   [[0, 0, 0, 0], [0.1, 8, 12, 55], [0.25, 25, 45, 150], [0.45, 35, 115, 225], [0.62, 55, 195, 235], [0.78, 110, 240, 225], [0.9, 200, 255, 245], [1, 245, 255, 255]],
 ];
 
+/** Tuning sections for each flame stage, in order (ember, flame, violet, jet). */
+export const FLAME_STAGES = ['fireEmber', 'fireFlame', 'fireViolet', 'fireJet'] as const;
+export const FLAME_NAMES = ['ember', 'flame', 'violet', 'jet'] as const;
+export type FlameProfile = (typeof T)['fireEmber'];
+
+const blended = { ...T.fireEmber };
+/** The flame settings at a (fractional) stage 0..3, blended between neighbouring stages. */
+export function flameProfile(stage: number): FlameProfile {
+  const s = Math.max(0, Math.min(FLAME_STAGES.length - 1, stage));
+  const a = T[FLAME_STAGES[Math.floor(s)]];
+  const b = T[FLAME_STAGES[Math.min(FLAME_STAGES.length - 1, Math.floor(s) + 1)]];
+  const k = s - Math.floor(s);
+  for (const key of Object.keys(blended) as (keyof FlameProfile)[]) blended[key] = a[key] + (b[key] - a[key]) * k;
+  return blended;
+}
+
 function buildLut(stops: Stops): Uint8Array {
   const lut = new Uint8Array(256 * 4);
   for (let i = 0; i < 256; i++) {
@@ -219,11 +235,10 @@ export class PixelFire {
       this.blurLayer.visible = false;
       return;
     }
-    // the palette eases toward the requested tier; a jet burns faster (more steps)
+    // the palette (and the stage's settings) ease toward the requested tier
     this.tierShown += (this.tier - this.tierShown) * Math.min(1, dtMs / 250);
     setLutTier(this.tierShown);
-    const jet = Math.max(0, Math.min(1, this.tierShown - 2));
-    const stepMs = 1000 / Math.max(10, T.fire.stepHz * (1 + T.fire.jetSpeed * jet));
+    const stepMs = 1000 / Math.max(10, T.fire.stepHz * flameProfile(this.tierShown).speed);
     this.acc = Math.min(this.acc + dtMs, stepMs * 4);
     let stepped = false;
     while (this.acc >= stepMs) {
@@ -247,10 +262,10 @@ export class PixelFire {
     const next = this.next;
     const f = T.fire;
     const k = Math.min(1, Math.max(0, this.intensity));
-    // the jet tier is a tighter, taller, straighter torch flame
-    const jet = Math.max(0, Math.min(1, this.tierShown - 2));
-    const cool = (f.coolMin + (f.coolMax - f.coolMin) * k) * (1 - 0.35 * jet);
-    const drift = f.drift * (1 - 0.85 * jet);
+    // the stage's flame at full intensity; a partial intensity fades toward a low smoulder
+    const p = flameProfile(this.tierShown);
+    const cool = f.coolMin + (p.cool - f.coolMin) * k;
+    const drift = p.drift;
 
     // region to process: last active region grown by one in every direction, plus seeds
     let x0 = this.minX - 1, x1 = this.maxX + 1, y0 = this.minY - 1, y1 = this.maxY;
@@ -278,7 +293,7 @@ export class PixelFire {
           else if (r > 1 - drift * 0.5) sx = x < W - 1 ? x + 1 : x;
           let v = heat[below + sx] - this.rand() * cool;
           const s = this.seed[row + x];
-          if (s > 0 && this.rand() > f.flickerOff) {
+          if (s > 0 && this.rand() > p.flicker) {
             const sv = s * (0.82 + 0.18 * this.rand());
             if (sv > v) v = sv;
           }
@@ -310,7 +325,7 @@ export class PixelFire {
     this.maxY = nMaxY;
 
     // embers: loose blocks that detach from burning cells and blink out
-    const emberRate = f.embers * k;
+    const emberRate = p.embers * k;
     const n = emberRate / Math.max(10, f.stepHz);
     let count = Math.floor(n) + (this.rand() < n % 1 ? 1 : 0);
     const c = this.cell;
@@ -356,12 +371,13 @@ export class PixelFire {
     this.dirty = { x0: this.minX, x1: this.maxX, y0: this.minY, y1: this.maxY };
     const on = this.maxX >= this.minX;
     this.sprite.visible = on;
-    this.sprite.alpha = T.fire.sharpAlpha;
-    this.blurLayer.visible = on && T.fire.blur > 0;
+    const p = flameProfile(this.tierShown);
+    this.sprite.alpha = p.alpha;
+    this.blurLayer.visible = on && p.blur > 0;
     if (on) {
       const c = this.cell;
-      const pad = T.fire.blur * 4 + c * 2;
-      this.blurFilter.strength = T.fire.blur;
+      const pad = p.blur * 4 + c * 2;
+      this.blurFilter.strength = p.blur;
       this.blurLayer.filterArea = new Rectangle(this.minX * c - pad, this.minY * c - pad, (this.maxX - this.minX + 1) * c + pad * 2, (this.maxY - this.minY + 1) * c + pad * 2);
     }
   }

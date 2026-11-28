@@ -6,8 +6,8 @@ import { mixColor } from './glyphs';
 
 /**
  * The heat meter, drawn as a sideways mercury thermometer: bulb on the left, tube to the right. The only
- * markings are where the letters burst into flame, each in that flame's color. The scale is logarithmic
- * (the marks are evenly spaced, each twice as hard to reach), and the displayed level is heavily smoothed
+ * markings are where the letters burst into flame, each in that flame's color. Each mark is twice as hard
+ * to reach as the last, and the gaps between marks grow (meter.markGrowth) to show it, and the displayed level is heavily smoothed
  * so it creeps instead of twitching — it should be glanceable, never distracting.
  */
 export class HeatMeterView {
@@ -36,7 +36,7 @@ export class HeatMeterView {
     const m = T.meter;
     this.root.visible = m.show;
     if (!m.show) return;
-    this.shown += (meterPosition(raw) - this.shown) * halfLifeK(dtMs, m.smoothMs);
+    this.shown += (meterPosition(raw, m.markGrowth) - this.shown) * halfLifeK(dtMs, m.smoothMs);
     const colors = this.tierColors();
     const r = m.bulb;
     const h = m.tube;
@@ -49,7 +49,7 @@ export class HeatMeterView {
     // the mercury takes the color of the highest mark it has passed, easing between them
     let target = hex(m.colMercury);
     TIER_AT.forEach((at, i) => {
-      if (this.shown >= meterPosition(at) - 1e-3) target = colors[i];
+      if (this.shown >= meterPosition(at, m.markGrowth) - 1e-3) target = colors[i];
     });
     if (wet) target = mixColor(target, hex(T.fire.coldTint), 0.6);
     this.col = mixColor(this.col, target, halfLifeK(dtMs, m.smoothMs));
@@ -67,8 +67,8 @@ export class HeatMeterView {
     if (fill > 0) g.roundRect(x0, y - h / 2 + 1.75, fill, h - 3.5, (h - 3.5) / 2).fill({ color: this.col });
     // marks: only where it bursts into flame, in that flame's color; from the tube's bottom to ~60% up
     TIER_AT.forEach((at, i) => {
-      const mx = x0 + len * meterPosition(at);
-      const reached = this.shown >= meterPosition(at) - 1e-3;
+      const mx = x0 + len * meterPosition(at, m.markGrowth);
+      const reached = this.shown >= meterPosition(at, m.markGrowth) - 1e-3;
       g.rect(mx - 2, y + h / 2 - h * 0.6, 4, h * 0.6).fill({ color: colors[i], alpha: reached ? 0.95 : 0.4 });
     });
   }

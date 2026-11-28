@@ -121,29 +121,20 @@ const defaults = {
     gainPerSec: 0.12, // raw heat per second at 1 s of lead
     gainFromSec: 0.1, // lead below this gains nothing
     drainPerSec: 1.5, // raw heat lost per second while behind
-    typoDropTo: 1, // a typo drops raw heat to this (1 = the glow mark: a simmer)
-    wetSec: 1.0, // after a typo it can't climb for this long (caret cold blue)
+    typoDropTo: 1, // a douse drops raw heat to this (1 = the glow mark: a simmer)
+    wetSec: 1.0, // after a douse it can't climb for this long (caret cold blue)
     burnHoldSec: 3, // a burning letter keeps burning about this long after you type it
     glowTint: '#ffd98a', // glow-tier letters
     sparkRate: 10, // sparks per second just before the fire lights
-    coolMin: 0.22, // cooling at the start of burning (short flames)
-    coolMax: 0.05, // cooling at full lead (tall flames)
+    coolMin: 0.22, // cooling of a barely-lit fire (intensity near 0, e.g. the tally's smoulder)
     wordsMin: 1,
     wordsMax: 3,
     transform: 0, // how much the crisp letter is replaced by fire blocks (0 = letters stay readable)
     letterTint: '#ffe9b8', // burning letters shift toward this light shade
     halo: 0.7, // dark outline behind burning letters, for contrast
-    coreHeat: 0.55,
-    coreHeatMax: 0.85,
-    sharpAlpha: 0.55, // the chunky block layer
-    blur: 10, // the blurred copy that softens the flame tops
     dripRate: 1.5, // the occasional drip off the caret while recovering
     splashDrops: 90, // water droplets thrown up when a typo douses the fire
     coldTint: '#5fb4ff', // caret color while the fire is recovering
-    jetSpeed: 1, // a jet burns this much faster (extra steps) at full jet
-    flickerOff: 0.12, // chance a seeded block blinks out each step
-    drift: 0.35, // sideways wander
-    embers: 40, // ember blocks per second at full lead
     emberLife: 0.7,
     emberRise: 70,
   },
@@ -255,6 +246,7 @@ const defaults = {
     width: 330,
     tube: 10.5, // tube height (px)
     bulb: 10.5, // bulb radius (px)
+    markGrowth: 1.5, // each stretch to the next mark is this much longer than the last (1 = even)
     smoothMs: 650, // half-life of the displayed level, so it creeps rather than twitches
     alpha: 0.75,
     colMercury: '#8a2b22',
@@ -269,8 +261,50 @@ const defaults = {
     maxSwallowMs: 900, // never swallow longer than this after a scene change
   },
   /** Fire lab (debug screen): open it from the panel's actions. */
+  // The four flame stages, each tuned on its own (fire lab). The fire blends between neighbouring stages
+  // as the meter climbs: ember just past the fire mark, then flame, violet, and jet at the top.
+  fireEmber: {
+    cool: 0.19, // cooling per row: lower = taller flames
+    core: 0.61, // how hot the letters burn (brightness / colour reach)
+    embers: 8, // loose ember blocks per second
+    drift: 0.35, // sideways wander
+    speed: 1, // simulation speed (× fire.stepHz)
+    flicker: 0.12, // chance a letter's block blinks out each step
+    blur: 10, // soft glow over the flame tops
+    alpha: 0.55, // the chunky block layer
+  },
+  fireFlame: {
+    cool: 0.14,
+    core: 0.69,
+    embers: 19,
+    drift: 0.35,
+    speed: 1,
+    flicker: 0.12,
+    blur: 10,
+    alpha: 0.55,
+  },
+  fireViolet: {
+    cool: 0.1,
+    core: 0.77,
+    embers: 29,
+    drift: 0.35,
+    speed: 1,
+    flicker: 0.12,
+    blur: 10,
+    alpha: 0.55,
+  },
+  fireJet: {
+    cool: 0.033,
+    core: 0.85,
+    embers: 40,
+    drift: 0.05,
+    speed: 2,
+    flicker: 0.12,
+    blur: 10,
+    alpha: 0.55,
+  },
   lab: {
-    labLevel: 0.8, // fire height/brightness 0..1
+    labLevel: 1, // 1 = the stage exactly as it burns in a run; lower fades it toward a smoulder
     labTier: 1, // 0 ember, 1 flame, 2 violet, 3 jet (fractions blend)
     labCycle: false, // sweep through all tiers automatically
     labSound: true,

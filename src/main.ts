@@ -33,6 +33,7 @@ async function boot() {
   if (import.meta.env.DEV) Object.assign(window, { game, T });
 
   const panel = createPanel(game);
+  game.refreshPanel = () => panel.pane.refresh();
 
   let fpsAcc = 0;
   let fpsN = 0;
