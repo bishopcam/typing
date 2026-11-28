@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
-import { writeTuning } from './scripts/tuning-writer';
+import { writeTuning } from './scripts/tuning-writer.ts';
 
 /**
  * Dev-only: lets the tuning panel's "make permanent" button write the current values into the defaults
