@@ -188,7 +188,7 @@ export class TypingScene implements Scene {
     if (!this.timeline) return;
     const before = this.meter.heat;
     this.meter.douse(T.fire);
-    if (before >= 2) {
+    if (before >= 1) {
       this.tracker.douses++;
       this.splash();
       this.game.fire.douse();
@@ -390,23 +390,24 @@ export class TypingScene implements Scene {
     if (live && this.ghostPos !== null && this.douseWatch.check(this.eng, this.ghostPos, this.tension.leadSec)) this.douse();
     if (live) this.meter.update(realDt, this.tension.leadSec, f);
     const heat = live ? this.meter.heat : 0;
-    const level = clamp((heat - 1.5) / 2.5, 0, 1); // how big the fire is overall
-    this.fireLevel = heat >= 2 ? level : 0;
+    const level = clamp(0.2 + ((heat - 1) * 0.8) / 3, 0, 1); // how big the fire is overall
+    this.fireLevel = heat >= 1 ? level : 0;
     // flame stage: ember just past the fire mark, through flame and violet, to jet at the top (each stage's
     // look is tuned on its own: fireEmber … fireJet, in the fire lab)
-    const stage = clamp((heat - 2) * 1.5, 0, 3);
-    if (heat >= 2) {
+    // the four meter marks are the four stages: ember at the first mark, flame, violet, jet at the top
+    const stage = clamp(heat - 1, 0, 3);
+    if (heat >= 1) {
       fire.intensity = 1;
       fire.tier = Math.max(fire.tier, stage);
     }
     // building toward fire (glowing, not yet burning): sparse sparks pop off your letters
-    const pre = heat > 1 && heat < 2 ? heat - 1 : 0;
+    const pre = heat > 0.5 && heat < 1 ? (heat - 0.5) * 2 : 0;
     if (pre > 0 && Math.random() < T.fireEmber.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
     // sound: the roar follows the fire; a soft fizzle if it dies because you fell back (not a typo)
     this.game.synth.fireRoar(this.fireLevel, fire.tierShown);
     if (this.fireLevel > 0) this.game.synth.crackle(this.fireLevel, dtMs / 1000);
-    if (this.wasBurning && heat < 2 && this.meter.wet <= 0 && !this.done) this.game.synth.fizzle();
-    this.wasBurning = heat >= 2;
+    if (this.wasBurning && heat < 1 && this.meter.wet <= 0 && !this.done) this.game.synth.fizzle();
+    this.wasBurning = heat >= 1;
 
     // wet after a typo: the caret is clearly cold blue (and thicker) until it dries, with the odd drip
     view.caretWidthMult = 1;
@@ -430,12 +431,9 @@ export class TypingScene implements Scene {
       if (tier <= 0) continue;
       const age = now - (w.charT[g.ci] ?? now);
       const fresh = 1 - smoothstep(holdMs * 0.4, holdMs, age); // burning fades as the letter ages
-      if (tier === 1) {
-        g.color = mixColor(g.color, glow, T.fireEmber.tintMix);
-        continue;
-      }
-      const b = ((tier - 1) / 3) * fresh;
-      g.color = mixColor(g.color, light, 0.3 + 0.7 * fresh);
+      const b = ((tier + 1) / 5) * fresh;
+      // ember letters take the ember tint; hotter ones the burning-letter tint
+      g.color = tier === 1 ? mixColor(g.color, glow, T.fireEmber.tintMix) : mixColor(g.color, light, 0.3 + 0.7 * fresh);
       if (b <= 0.02) continue;
       this.burnt.set(g.wi * 64 + g.ci, b);
       g.halo = f.halo * fresh;

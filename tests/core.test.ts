@@ -254,7 +254,7 @@ describe('tension', () => {
 });
 
 const SP: ScoreParams = {
-  letterChip: 1, tierGlow: 1.25, tierFire: 1.5, tierViolet: 2, tierJet: 2.5, wrongWordX: 0.5, letterValues: false, perfectX: 2, streakAdd: 0.1, streakCap: 60, aheadAdd: 0.5, aheadPerSec: 0, aheadCapSec: 3,
+  letterChip: 1, tierEmber: 1.25, tierFlame: 1.5, tierViolet: 2, tierJet: 2.5, wrongWordX: 0.5, letterValues: false, perfectX: 2, streakAdd: 0.1, streakCap: 60, aheadAdd: 0.5, aheadPerSec: 0, aheadCapSec: 3,
   heatStreakFull: 20, heatLeadFull: 1, heatStreakShare: 0.65,
   raceEnabled: true, raceBase: 0.5, raceAhead: 2, raceCurve: 1.5, raceFire: 0.5, raceMin: 0.5, raceMax: 3,
 };

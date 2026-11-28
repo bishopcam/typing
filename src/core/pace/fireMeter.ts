@@ -4,11 +4,11 @@
  * Heat is a reservoir that fills while you're ahead of the ghost — very slowly when you're barely ahead,
  * much faster when you're way ahead (rate grows with the square of your lead) — and drains when you fall
  * behind. Getting doused (falling behind the ghost, or the ghost reaching a typo you never fixed: see
- * douseWatch.ts) knocks it down to a simmer and keeps it wet (no gain) for a moment.
+ * douseWatch.ts) puts the fire out (just under the ember mark) and keeps it wet (no gain) for a moment.
  *
  * Tiers sit at doubling thresholds of raw heat (1, 3, 7, 15: each step costs twice the last), so the meter
  * is logarithmic: on the thermometer they're evenly spaced, but each one is about twice as hard to reach.
- *   0 plain · 1 glow · 2 fire · 3 violet fire · 4 jet
+ *   0 plain · 1 ember · 2 flame · 3 violet · 4 jet   (the four marks, each a flame stage)
  * `heat` is that log scale (0..4, continuous) for visuals; `tier` is its floor and stamps each typed letter.
  * Pure and deterministic: the game and the balance sims run the same meter.
  */

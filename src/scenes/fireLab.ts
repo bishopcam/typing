@@ -9,18 +9,18 @@ import { T, hex } from '../tuning';
 const SAMPLE = ['the sun also rises over the', 'river and the old man sat', 'and watched the fire burn'];
 const ROW = 'the old man watched the fire';
 
-/** Raw meter heat where a (fractional) flame stage burns in a run: stage = (log heat − 2) × 1.5. */
+/** Raw meter heat where a (fractional) flame stage burns in a run: stage = log heat − 1 (one per mark). */
 export function rawForStage(stage: number): number {
-  return Math.pow(2, 2 + stage / 1.5) - 1;
+  return Math.pow(2, 1 + stage) - 1;
 }
 
 /**
  * How hard a letter typed at this stage burns, as in a run: letters are stamped with the meter tier they
- * were typed at (fire 2, violet 3, jet 4) and seed (tier − 1) / 3 of the stage's core heat.
+ * were typed at (ember 1 … jet 4) and seed (tier + 1) / 5 of the stage's core heat.
  */
 function letterBurn(stage: number): number {
-  const tier = Math.min(4, Math.floor(2 + stage / 1.5 + 1e-6));
-  return (tier - 1) / 3;
+  const tier = Math.min(4, Math.floor(1 + stage + 1e-6));
+  return (tier + 1) / 5;
 }
 
 interface Glyph {

@@ -28,7 +28,7 @@ export class HeatMeterView {
 
   private tierColors(): number[] {
     const m = T.meter;
-    return [hex(m.colGlow), hex(m.colFire), hex(m.colViolet), hex(m.colJet)];
+    return [hex(m.colEmber), hex(m.colFlame), hex(m.colViolet), hex(m.colJet)];
   }
 
   /** (x, y) is the left end (bulb center) and the tube's vertical center. */

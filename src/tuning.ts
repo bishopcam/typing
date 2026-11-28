@@ -117,11 +117,11 @@ const defaults = {
     cell: 4, // px per fire block
     stepHz: 60,
     // The heat meter fills while you're ahead: slowly when barely ahead, much faster when way ahead (∝ lead²).
-    // Tier marks at raw heat 1 / 3 / 7 / 15 (glow, fire, violet, jet): each step twice as hard as the last.
+    // Tier marks at raw heat 1 / 3 / 7 / 15 (ember, flame, violet, jet): each step twice as hard as the last.
     gainPerSec: 0.12, // raw heat per second at 1 s of lead
     gainFromSec: 0.1, // lead below this gains nothing
     drainPerSec: 1.5, // raw heat lost per second while behind
-    typoDropTo: 1, // a douse drops raw heat to this (1 = the glow mark: a simmer)
+    typoDropTo: 0.5, // a douse drops raw heat to this (under 1 = the fire is out, still warm)
     wetSec: 1.0, // after a douse it can't climb for this long (caret cold blue)
     burnHoldSec: 3, // a burning letter keeps burning about this long after you type it
     coolMin: 0.22, // cooling of a barely-lit fire (intensity near 0, e.g. the tally's smoulder)
@@ -139,8 +139,8 @@ const defaults = {
   score: {
     // Letters: 4 chips, more if typed while glowing / on fire (4 -> 5, 6, 8, 10). Wrong letters are worth 0.
     letterChip: 4,
-    tierGlow: 1.25,
-    tierFire: 1.5,
+    tierEmber: 1.25,
+    tierFlame: 1.5,
     tierViolet: 2,
     tierJet: 2.5,
     wrongWordX: 0.5, // a word with a wrong letter left in it scores half
@@ -248,8 +248,8 @@ const defaults = {
     smoothMs: 650, // half-life of the displayed level, so it creeps rather than twitches
     alpha: 0.75,
     colMercury: '#8a2b22',
-    colGlow: '#ffd98a',
-    colFire: '#ff8a3c',
+    colEmber: '#ffd98a',
+    colFlame: '#ff8a3c',
     colViolet: '#c77dff',
     colJet: '#6fd8ff',
   },

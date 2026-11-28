@@ -253,7 +253,7 @@ export class TallyScene implements Scene {
         correct: l.correct,
         ref: w,
         popAt,
-        lit: w.perfect && l.tier >= 2, // typed on fire: keeps burning in flight
+        lit: w.perfect && l.tier >= 1, // typed on fire: keeps burning in flight
         glow: w.perfect && l.tier === 1,
         heat: beat.heat,
         perfect: w.perfect,
@@ -343,7 +343,7 @@ export class TallyScene implements Scene {
             // a lost letter: a red zero, and the counter doesn't move
             if (b) this.pop('0', b.x, b.y - f * 0.7, red, f * 0.6, hold);
             this.chips.flash(red);
-          } else if (l.tier >= 2) {
+          } else if (l.tier >= 1) {
             // fire letters are what's worth looking at
             if (b) this.pop(`+${l.chips}`, b.x, b.y - f * 0.7, tierCol[Math.min(4, l.tier)], f * (0.6 + 0.07 * l.tier), hold);
             b?.juice?.up(0.5);

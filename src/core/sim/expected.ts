@@ -56,7 +56,7 @@ export function simulateRun(o: SimOptions): SimResult {
     if (o.fire) {
       if (watch.check(eng, timeline.posAt(Math.max(0, eng.elapsed(upTo) - head)), -g / 1000)) meter.douse(o.fire);
       meter.update(dt / 1000, -g / 1000, o.fire);
-      if (meter.heat >= 2) fireMs += dt;
+      if (meter.heat >= 1) fireMs += dt;
       tierMs[meter.tier] += dt;
     }
     prevT = upTo;

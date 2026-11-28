@@ -4,8 +4,8 @@ export interface ScoreParams {
   /** Chips per correct letter (a whole number so tier values stay clean: 4 -> 5, 6, 8, 10). */
   letterChip: number;
   /** Letter value multipliers by fire tier (glow, fire, violet, jet). */
-  tierGlow: number;
-  tierFire: number;
+  tierEmber: number;
+  tierFlame: number;
   tierViolet: number;
   tierJet: number;
   /** A word with any wrong letter is worth this share. */
@@ -123,7 +123,7 @@ export const letterChips: Rule = {
       letter.chips = 0; // wrong letters are worth nothing
       return;
     }
-    const tierX = [1, params.tierGlow, params.tierFire, params.tierViolet, params.tierJet][Math.max(0, Math.min(4, letter.tier))];
+    const tierX = [1, params.tierEmber, params.tierFlame, params.tierViolet, params.tierJet][Math.max(0, Math.min(4, letter.tier))];
     letter.chips = Math.round(params.letterChip * letterValue(letter.ch, params.letterValues) * tierX);
   },
 };
