@@ -3,7 +3,8 @@
  *
  * Heat is a reservoir that fills while you're ahead of the ghost — very slowly when you're barely ahead,
  * much faster when you're way ahead (rate grows with the square of your lead) — and drains when you fall
- * behind. A typo knocks it down to a simmer and keeps it wet (no gain) for a moment.
+ * behind. Getting doused (falling behind the ghost, or the ghost reaching a typo you never fixed: see
+ * douseWatch.ts) knocks it down to a simmer and keeps it wet (no gain) for a moment.
  *
  * Tiers sit at doubling thresholds of raw heat (1, 3, 7, 15: each step costs twice the last), so the meter
  * is logarithmic: on the thermometer they're evenly spaced, but each one is about twice as hard to reach.
@@ -18,7 +19,7 @@ export interface FireMeterParams {
   gainFromSec: number;
   /** Raw heat lost per second while behind (plus the same again per second behind). */
   drainPerSec: number;
-  /** A typo drops raw heat to this (1 = the glow mark: a simmer). */
+  /** A douse drops raw heat to this (1 = the glow mark: a simmer). */
   typoDropTo: number;
   wetSec: number;
 }
@@ -57,7 +58,7 @@ export class FireMeter {
   }
 
   /** Returns how much (log-scale) heat was lost, for sizing the splash. */
-  typo(p: FireMeterParams): number {
+  douse(p: FireMeterParams): number {
     const before = this.heat;
     this.raw = Math.min(this.raw, p.typoDropTo);
     this.wet = p.wetSec;

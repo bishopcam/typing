@@ -61,11 +61,11 @@ export class HeatMeterView {
     g.circle(x, y, r - 2).fill({ color: this.col });
     const fill = Math.max(0, len * this.shown - 1);
     if (fill > 0) g.roundRect(x0, y - h / 2 + 1.75, fill, h - 3.5, (h - 3.5) / 2).fill({ color: this.col });
-    // marks: only where it bursts into flame, in that flame's color
+    // marks: only where it bursts into flame, in that flame's color; half the tube's height, inside the glass
     TIER_AT.forEach((at, i) => {
       const mx = x0 + len * meterPosition(at);
       const reached = this.shown >= meterPosition(at) - 1e-3;
-      g.rect(mx - 1, y - h / 2 - 4, 2, h + 8).fill({ color: colors[i], alpha: reached ? 0.95 : 0.4 });
+      g.rect(mx - 1, y - h / 4, 2, h / 2).fill({ color: colors[i], alpha: reached ? 0.95 : 0.4 });
     });
   }
 }

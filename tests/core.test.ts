@@ -365,10 +365,10 @@ describe('fire meter', () => {
     m.raw = 3;
     expect(m.heat).toBeCloseTo(2);
   });
-  it('drains while behind; a typo drops to a simmer and keeps it wet', () => {
+  it('drains while behind; a douse drops to a simmer and keeps it wet', () => {
     const m = new FireMeter();
     m.raw = 7;
-    m.typo(FP);
+    m.douse(FP);
     expect(m.tier).toBe(1);
     m.update(0.5, 2, FP);
     expect(m.raw).toBe(1); // wet: no gain

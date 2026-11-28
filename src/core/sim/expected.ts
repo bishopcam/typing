@@ -1,6 +1,7 @@
 import { makeRng } from '../rng';
 import { ConstantPace, PaceTimeline, type PaceModel } from '../pace/model';
 import { FireMeter, type FireMeterParams } from '../pace/fireMeter';
+import { DouseWatch } from '../pace/douseWatch';
 import { scoreRun } from '../scoring/score';
 import type { Rule, ScoreBreakdown, ScoreParams } from '../scoring/rules';
 import { TypingEngine, type RunLog } from '../typing/engine';
@@ -42,6 +43,7 @@ export function simulateRun(o: SimOptions): SimResult {
   const head = (o.headStartSec ?? 0) * 1000;
   const gapAt = (time: number) => Math.max(0, eng.elapsed(time) - head) - timeline.timeAt(eng.charIndex());
   const meter = new FireMeter();
+  const watch = new DouseWatch();
   let aheadMs = 0;
   let fireMs = 0;
   const tierMs = [0, 0, 0, 0, 0];
@@ -52,6 +54,7 @@ export function simulateRun(o: SimOptions): SimResult {
     const g = gapAt(upTo);
     if (g < 0) aheadMs += dt;
     if (o.fire) {
+      if (watch.check(eng, timeline.posAt(Math.max(0, eng.elapsed(upTo) - head)), -g / 1000)) meter.douse(o.fire);
       meter.update(dt / 1000, -g / 1000, o.fire);
       if (meter.heat >= 2) fireMs += dt;
       tierMs[meter.tier] += dt;
@@ -65,7 +68,6 @@ export function simulateRun(o: SimOptions): SimResult {
     account(t);
     eng.tierNow = o.fire ? meter.tier : 0;
     const res = eng.input(a.kind, a.ch, t);
-    if (o.fire && res?.kind === 'char' && !res.correct) meter.typo(o.fire);
     if (!eng.started) continue;
     if (prevT === 0) prevT = t;
     if (res?.kind === 'submit') res.word.gapAtSubmit = gapAt(t);

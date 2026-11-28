@@ -17,6 +17,7 @@ import { mixColor } from '../render/glyphs';
 import type { GlyphState } from '../render/typingView';
 import { TypingView } from '../render/typingView';
 import { HeatMeterView } from '../render/heatMeter';
+import { DouseWatch } from '../core/pace/douseWatch';
 import { RunTracker, summarize, type Outcome } from '../core/analytics/analytics';
 import { T, hex } from '../tuning';
 
@@ -58,6 +59,10 @@ export class TypingScene implements Scene {
   /** 1 right after a typo puts the fire out; relights as it falls back to 0. */
   /** Fire meter: heat climbs while you stay ahead; letters are stamped (and paid) by its tier. */
   private readonly meter = new FireMeter();
+  /** Puts the fire out when you fall behind or the ghost reaches a typo you never fixed. */
+  private readonly douseWatch = new DouseWatch();
+  /** Ghost's stream position this frame (null without a ghost). */
+  private ghostPos: number | null = null;
   private wasBurning = false;
   private meterT = 0;
   private readonly drips = new BlockParticles(500, 'normal');
@@ -110,6 +115,7 @@ export class TypingScene implements Scene {
     this.lastDebt = [];
     this.burnt.clear();
     this.meter.reset();
+    this.douseWatch.reset();
     this.tracker = new RunTracker();
     this.tracker.hasGhost = this.mode === 'run' && !!this.timeline;
     this.heatView.reset();
@@ -161,7 +167,6 @@ export class TypingScene implements Scene {
       this.game.synth.key();
       const w = res.word;
       const ci = w.typed.length - 1;
-      if (!res.correct) this.douse();
       if (this.tension.debtActive && ci < w.target.length) {
         this.debtTyped.add(w.offset + ci);
         if (this.debtTyped.size > 120) this.debtTyped.delete(this.debtTyped.values().next().value!);
@@ -174,13 +179,14 @@ export class TypingScene implements Scene {
   }
 
   /**
-   * A typo knocks the fire meter down to a simmer (the glow) and keeps it wet for a moment. If it was
-   * really burning, that's a splash: water off the burning letters, steam, a whoosh.
+   * Falling behind, or the ghost reaching a typo you never fixed, knocks the fire meter down to a simmer
+   * (the glow) and keeps it wet for a moment. If it was really burning, that's a splash: water off the
+   * burning letters, steam, a whoosh.
    */
   private douse() {
     if (!this.timeline) return;
     const before = this.meter.heat;
-    this.meter.typo(T.fire);
+    this.meter.douse(T.fire);
     if (before >= 2) {
       this.tracker.douses++;
       this.splash();
@@ -257,9 +263,11 @@ export class TypingScene implements Scene {
     // ghost + tension (the ghost freezes once the leash has snapped)
     let raw = 0;
     let ghostPos: number | null = null;
+    this.ghostPos = null;
     if (this.timeline && T.ghost.enabled) {
       const el = this.eng.elapsed(now);
       ghostPos = this.eng.started ? this.timeline.posAt(this.director.clock(el, T.race)) : 0;
+      this.ghostPos = ghostPos;
       if (this.eng.started) {
         raw = this.gapAt(el);
         this.prevRaw = raw;
@@ -348,11 +356,11 @@ export class TypingScene implements Scene {
     if (this.mode === 'run') timer = String(Math.ceil(this.eng.remaining(now) / 1000));
     else timer = `${Math.max(0, INTRO_WORDS - this.eng.wi)}`;
     view.draw(this.eng, dtMs, ghostPos, timer);
-    // the heat thermometer sits on the timer's line, right-aligned to the text
+    // the heat thermometer sits in the bottom-left corner
     this.heatView.root.visible = this.mode === 'run' && !!this.timeline && T.meter.show;
     if (this.heatView.root.visible) {
-      const right = view.x0 + view.cols * view.adv;
-      this.heatView.update(dtMs, this.meter.raw, this.meter.wet > 0, right - T.meter.width, view.y0 - view.rowH * 1.15);
+      const m = T.meter;
+      this.heatView.update(dtMs, this.meter.raw, this.meter.wet > 0, m.margin + m.bulb, game.H - m.margin - m.bulb);
     }
 
     view.hint.visible = !this.eng.started;
@@ -366,7 +374,8 @@ export class TypingScene implements Scene {
    * The fire meter (core/pace/fireMeter.ts) climbs while you stay ahead: glow, then fire, violet, jet.
    * Every letter is stamped with the tier it was typed at (that's its value in the tally) and shows it:
    * glow letters warm to gold, fire letters burn — behind the text so they stay readable — fading as
-   * they age. A typo drops the meter to a simmer; the caret stays cold blue while it's wet.
+   * they age. Falling behind, or the ghost reaching an unfixed typo, drops the meter to a simmer; the caret
+   * stays cold blue while it's wet.
    */
   private applyFire(dtMs: number) {
     const f = T.fire;
@@ -377,6 +386,7 @@ export class TypingScene implements Scene {
     const now0 = performance.now();
     const realDt = Math.min(0.5, Math.max(0, (now0 - (this.meterT || now0)) / 1000));
     this.meterT = now0;
+    if (live && this.ghostPos !== null && this.douseWatch.check(this.eng, this.ghostPos, this.tension.leadSec)) this.douse();
     if (live) this.meter.update(realDt, this.tension.leadSec, f);
     const heat = live ? this.meter.heat : 0;
     const level = clamp((heat - 1.5) / 2.5, 0, 1); // how big the fire is overall
