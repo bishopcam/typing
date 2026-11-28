@@ -2,7 +2,7 @@ import { Pane } from 'tweakpane';
 import type { Game } from '../game';
 import { report, serialize } from '../core/analytics/analytics';
 import { FLAME_NAMES, FLAME_STAGES } from '../render/fx/pixelFire';
-import { T, changedTuning, exportTuning, importTuning, persistableTuning, resetTuning } from '../tuning';
+import { T, changedTuning, defaultTuning, exportTuning, importTuning, persistableTuning, resetTuning } from '../tuning';
 
 const OPTIONS: Record<string, Record<string, unknown>> = {
   'run.wordList': { 'english-200': 'english-200', 'english-500': 'english-500', hemingway: 'hemingway' },
@@ -57,11 +57,27 @@ export function createPanel(game: Game) {
   // Tweaks: see what you've changed, make it permanent (writes src/tuning.ts), or undo back to it.
   const tweaks = pane.addFolder({ title: 'tweaks', expanded: true });
   const tw = { changed: 'none', status: '' };
-  tweaks.addBinding(tw, 'changed', { readonly: true, multiline: true, rows: 3 });
+  tweaks.addBinding(tw, 'changed', { readonly: true, multiline: true, rows: 5 });
   tweaks.addBinding(tw, 'status', { readonly: true });
+  // every tuning binding, so a changed one can show what it was: "cool (was 0.14)"
+  const tuned: { binding: { label?: string | null }; section: string; key: string; shown: boolean }[] = [];
+  const fmt = (v: unknown) => (typeof v === 'number' ? String(Number(v.toPrecision(4))) : String(v));
   const refreshChanged = () => {
     const c = changedTuning();
-    tw.changed = c.length ? `${c.length}: ${c.join(', ')}` : 'none';
+    const t = T as unknown as Record<string, Record<string, unknown>>;
+    tw.changed = c.length
+      ? c.map((p) => {
+          const [s, k] = p.split('.');
+          return `${p}: ${fmt(defaultTuning(s, k))} → ${fmt(t[s][k])}`;
+        }).join('\n')
+      : 'none';
+    for (const b of tuned) {
+      const def = defaultTuning(b.section, b.key);
+      const changed = def !== undefined && def !== t[b.section][b.key];
+      if (changed === b.shown) continue;
+      b.shown = changed;
+      b.binding.label = changed ? `${b.key} (was ${fmt(def)})` : b.key;
+    }
   };
   setInterval(refreshChanged, 400);
   if (import.meta.env.DEV) {
@@ -163,6 +179,10 @@ export function createPanel(game: Game) {
     game.goto('title');
   });
 
+  const track = (binding: { label?: string | null }, section: string, key: string) => {
+    tuned.push({ binding, section, key, shown: false });
+  };
+
   // fire lab: open it, pick a stage, and tune each flame stage on its own
   const lab = pane.addFolder({ title: 'fire lab', expanded: false });
   lab.addButton({ title: 'open fire lab' }).on('click', () => {
@@ -173,11 +193,11 @@ export function createPanel(game: Game) {
     const scene = game.current as unknown as { douse?: () => void };
     if (game.currentName === 'firelab' && scene.douse) scene.douse();
   });
-  for (const key of Object.keys(T.lab)) lab.addBinding(T.lab, key as keyof typeof T.lab, RANGES[`lab.${key}`] ?? {});
+  for (const key of Object.keys(T.lab)) track(lab.addBinding(T.lab, key as keyof typeof T.lab, RANGES[`lab.${key}`] ?? {}), 'lab', key);
   FLAME_STAGES.forEach((sec, i) => {
     const stage = lab.addFolder({ title: `${i + 1} · ${FLAME_NAMES[i]}`, expanded: i === 1 });
     const obj = T[sec] as Record<string, number>;
-    for (const key of Object.keys(obj)) stage.addBinding(obj, key, STAGE_RANGES[key] ?? {});
+    for (const key of Object.keys(obj)) track(stage.addBinding(obj, key, STAGE_RANGES[key] ?? {}), sec, key);
   });
 
   for (const section of Object.keys(T) as (keyof typeof T)[]) {
@@ -190,7 +210,7 @@ export function createPanel(game: Game) {
       if (OPTIONS[path]) opts.options = OPTIONS[path];
       if (RANGES[path]) Object.assign(opts, RANGES[path]);
       try {
-        folder.addBinding(obj, key, opts);
+        track(folder.addBinding(obj, key, opts), section, key);
       } catch {}
     }
   }

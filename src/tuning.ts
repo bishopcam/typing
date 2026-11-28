@@ -363,6 +363,11 @@ export function resetTuning() {
   assignDeep(T, clone(defaults));
 }
 
+/** The saved (default) value of a tuning entry, for showing what a tweak changed from. */
+export function defaultTuning(section: string, key: string): unknown {
+  return (defaults as unknown as Record<string, Record<string, unknown>>)[section]?.[key];
+}
+
 /** Sections that are debug controls, never written into the defaults. */
 export const TRANSIENT_SECTIONS = ['debug', 'lab'];
 
