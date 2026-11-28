@@ -356,11 +356,11 @@ export class TypingScene implements Scene {
     if (this.mode === 'run') timer = String(Math.ceil(this.eng.remaining(now) / 1000));
     else timer = `${Math.max(0, INTRO_WORDS - this.eng.wi)}`;
     view.draw(this.eng, dtMs, ghostPos, timer);
-    // the heat thermometer sits in the bottom-left corner
+    // the heat thermometer sits on the timer's line, right-aligned to the text
     this.heatView.root.visible = this.mode === 'run' && !!this.timeline && T.meter.show;
     if (this.heatView.root.visible) {
-      const m = T.meter;
-      this.heatView.update(dtMs, this.meter.raw, this.meter.wet > 0, m.margin + m.bulb, game.H - m.margin - m.bulb);
+      const right = view.x0 + view.cols * view.adv;
+      this.heatView.update(dtMs, this.meter.raw, this.meter.wet > 0, right - T.meter.width, view.y0 - view.rowH * 1.15);
     }
 
     view.hint.visible = !this.eng.started;

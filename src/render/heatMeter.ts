@@ -54,18 +54,22 @@ export class HeatMeterView {
     if (wet) target = mixColor(target, hex(T.fire.coldTint), 0.6);
     this.col = mixColor(this.col, target, halfLifeK(dtMs, m.smoothMs));
 
-    // glass
-    g.roundRect(x0, y - h / 2, len, h, h / 2).stroke({ width: 1.25, color: 0x3a3a3a });
-    g.circle(x, y, r).stroke({ width: 1.25, color: 0x3a3a3a });
+    // glass: one outline around bulb + tube (the bulb's circle doesn't cut across the tube)
+    const glass = 0x3a3a3a;
+    const half = Math.asin(Math.min(1, h / 2 / r));
+    g.arc(x, y, r, half, Math.PI * 2 - half).stroke({ width: 1.25, color: glass });
+    g.moveTo(x + r * Math.cos(half), y - h / 2).lineTo(x0 + len - h / 2, y - h / 2)
+      .arc(x0 + len - h / 2, y, h / 2, -Math.PI / 2, Math.PI / 2)
+      .lineTo(x + r * Math.cos(half), y + h / 2).stroke({ width: 1.25, color: glass });
     // mercury
     g.circle(x, y, r - 2).fill({ color: this.col });
     const fill = Math.max(0, len * this.shown - 1);
     if (fill > 0) g.roundRect(x0, y - h / 2 + 1.75, fill, h - 3.5, (h - 3.5) / 2).fill({ color: this.col });
-    // marks: only where it bursts into flame, in that flame's color; half the tube's height, inside the glass
+    // marks: only where it bursts into flame, in that flame's color; from the tube's bottom to ~60% up
     TIER_AT.forEach((at, i) => {
       const mx = x0 + len * meterPosition(at);
       const reached = this.shown >= meterPosition(at) - 1e-3;
-      g.rect(mx - 1, y - h / 4, 2, h / 2).fill({ color: colors[i], alpha: reached ? 0.95 : 0.4 });
+      g.rect(mx - 2, y + h / 2 - h * 0.6, 4, h * 0.6).fill({ color: colors[i], alpha: reached ? 0.95 : 0.4 });
     });
   }
 }

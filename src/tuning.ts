@@ -255,7 +255,6 @@ const defaults = {
     width: 330,
     tube: 10.5, // tube height (px)
     bulb: 10.5, // bulb radius (px)
-    margin: 28, // distance from the bottom-left corner of the screen (px)
     smoothMs: 650, // half-life of the displayed level, so it creeps rather than twitches
     alpha: 0.75,
     colMercury: '#8a2b22',
