@@ -5,42 +5,59 @@ import { BlockParticles } from './particles';
 
 type Stops = [number, number, number, number][];
 
-/**
- * Fire tiers (heat 0..1 -> color), from a low smoulder to a torch jet:
- *   0 ember: dark red -> red
- *   1 flame: red -> orange -> yellow -> white core
- *   2 violet: magenta/violet with a blue-white core
- *   3 jet: blue/cyan with a near-white core (a gas-torch burn)
- * The live palette is blended between neighbouring tiers by `PixelFire.tier` (0..3).
- */
-const TIERS: Stops[] = [
-  [[0, 0, 0, 0], [0.12, 45, 4, 2], [0.3, 105, 10, 5], [0.55, 170, 22, 8], [0.8, 220, 45, 14], [1, 250, 80, 24]],
-  [[0, 0, 0, 0], [0.1, 70, 8, 2], [0.22, 150, 22, 6], [0.36, 225, 62, 12], [0.5, 255, 120, 22], [0.64, 255, 178, 40], [0.78, 255, 222, 105], [0.9, 255, 246, 195], [1, 255, 255, 240]],
-  [[0, 0, 0, 0], [0.1, 45, 6, 40], [0.25, 120, 20, 95], [0.45, 195, 60, 175], [0.62, 225, 120, 230], [0.78, 185, 160, 255], [0.9, 205, 225, 255], [1, 245, 248, 255]],
-  [[0, 0, 0, 0], [0.1, 8, 12, 55], [0.25, 25, 45, 150], [0.45, 35, 115, 225], [0.62, 55, 195, 235], [0.78, 110, 240, 225], [0.9, 200, 255, 245], [1, 245, 255, 255]],
-];
-
 /** Tuning sections for each flame stage, in order (ember, flame, violet, jet). */
 export const FLAME_STAGES = ['fireEmber', 'fireFlame', 'fireViolet', 'fireJet'] as const;
 export const FLAME_NAMES = ['ember', 'flame', 'violet', 'jet'] as const;
 /** The settings every stage has (ember's extra tint/spark settings aren't blended). */
 export type FlameProfile = (typeof T)['fireFlame'];
+type NumKey = { [K in keyof FlameProfile]: FlameProfile[K] extends number ? K : never }[keyof FlameProfile];
 
 const blended = { ...T.fireFlame };
-/** The flame settings at a (fractional) stage 0..3, blended between neighbouring stages. */
+const NUM_KEYS = (Object.keys(blended) as (keyof FlameProfile)[]).filter((k) => typeof blended[k] === 'number') as NumKey[];
+/** The flame settings at a (fractional) stage 0..3, blended between neighbouring stages (numbers only). */
 export function flameProfile(stage: number): FlameProfile {
   const s = Math.max(0, Math.min(FLAME_STAGES.length - 1, stage));
   const a = T[FLAME_STAGES[Math.floor(s)]];
   const b = T[FLAME_STAGES[Math.min(FLAME_STAGES.length - 1, Math.floor(s) + 1)]];
   const k = s - Math.floor(s);
-  for (const key of Object.keys(blended) as (keyof FlameProfile)[]) blended[key] = a[key] + (b[key] - a[key]) * k;
+  for (const key of NUM_KEYS) blended[key] = a[key] + (b[key] - a[key]) * k;
   return blended;
 }
 
-function buildLut(stops: Stops): Uint8Array {
+const rgb = (hex: string): [number, number, number] => {
+  const v = parseInt(hex.replace('#', ''), 16) || 0;
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+};
+
+/**
+ * Each stage's palette (heat 0..1 -> color) comes from its five tuned colours: edge (flame tips and
+ * edges) through low, mid and hot to the core (the hottest blocks, at the letters). `contrast` bends the
+ * heat scale: above 1 more of the flame sits in the edge colours, below 1 more in the core.
+ */
+function stageStops(p: FlameProfile): Stops {
+  const c = [p.colEdge, p.colLow, p.colMid, p.colHot, p.colCore].map(rgb);
+  return [[0, 0, 0, 0], [0.15, ...c[0]], [0.35, ...c[1]], [0.55, ...c[2]], [0.78, ...c[3]], [1, ...c[4]]];
+}
+
+const stageLuts: Uint8Array[] = FLAME_STAGES.map(() => new Uint8Array(256 * 4));
+const stageKeys: string[] = FLAME_STAGES.map(() => '');
+/** Bumped whenever a stage palette is rebuilt, so fires know to re-blend. */
+let paletteVersion = 0;
+function refreshPalettes() {
+  FLAME_STAGES.forEach((sec, i) => {
+    const p = T[sec];
+    const key = `${p.colEdge}${p.colLow}${p.colMid}${p.colHot}${p.colCore}${p.contrast}`;
+    if (key === stageKeys[i]) return;
+    stageKeys[i] = key;
+    stageLuts[i] = buildLut(stageStops(p), p.contrast);
+    paletteVersion++;
+  });
+}
+
+function buildLut(stops: Stops, contrast = 1): Uint8Array {
   const lut = new Uint8Array(256 * 4);
   for (let i = 0; i < 256; i++) {
-    const h = i / 255;
+    const h = Math.pow(i / 255, Math.max(0.05, contrast));
     let k = 0;
     while (k < stops.length - 2 && stops[k + 1][0] < h) k++;
     const [h0, r0, g0, b0] = stops[k];
@@ -55,7 +72,6 @@ function buildLut(stops: Stops): Uint8Array {
   }
   return lut;
 }
-const TIER_LUTS = TIERS.map(buildLut);
 function lutColor(lut: Uint8Array, heat: number): number {
   const i = Math.max(0, Math.min(255, Math.round(heat * 255))) * 4;
   const a = lut[i + 3] / 255 || 1;
@@ -63,7 +79,7 @@ function lutColor(lut: Uint8Array, heat: number): number {
 }
 
 /** The game's fire palette (the main fire's, which follows the current tier). */
-let sharedLut: Uint8Array = new Uint8Array(TIER_LUTS[1]);
+let sharedLut: Uint8Array = new Uint8Array(256 * 4);
 
 /** A color from the live fire palette (so embers and sparks match the current tier). */
 export function fireColor(heat: number): number {
@@ -109,8 +125,9 @@ export class PixelFire {
   tierShown = 1;
 
   /** This fire's palette, blended for its tier. */
-  private readonly lut = new Uint8Array(TIER_LUTS[1]);
-  private lutTier = 1;
+  private readonly lut = new Uint8Array(256 * 4);
+  private lutTier = -1;
+  private lutVersion = -1;
 
   /**
    * `fixedStage`: pin this fire to one flame stage (its palette and settings), ignoring `tier`. The fire
@@ -206,11 +223,13 @@ export class PixelFire {
   }
 
   private setLut(tier: number) {
-    const t = Math.max(0, Math.min(TIER_LUTS.length - 1, tier));
-    if (Math.abs(t - this.lutTier) < 0.015) return;
+    refreshPalettes();
+    const t = Math.max(0, Math.min(stageLuts.length - 1, tier));
+    if (Math.abs(t - this.lutTier) < 0.015 && this.lutVersion === paletteVersion) return;
     this.lutTier = t;
-    const a = TIER_LUTS[Math.floor(t)];
-    const b = TIER_LUTS[Math.min(TIER_LUTS.length - 1, Math.floor(t) + 1)];
+    this.lutVersion = paletteVersion;
+    const a = stageLuts[Math.floor(t)];
+    const b = stageLuts[Math.min(stageLuts.length - 1, Math.floor(t) + 1)];
     const k = t - Math.floor(t);
     for (let i = 0; i < this.lut.length; i++) this.lut[i] = a[i] + (b[i] - a[i]) * k;
   }
@@ -224,7 +243,9 @@ export class PixelFire {
   spark(x: number, y: number, fontSize: number) {
     const g = T.fireEmber;
     const c = T.fire.cell;
-    const n = 1 + (Math.random() < 0.35 ? 1 : 0);
+    const n = Math.floor(g.sparkCount) + (Math.random() < g.sparkCount % 1 ? 1 : 0);
+    const col = parseInt(g.sparkColor.replace('#', ''), 16);
+    const colEnd = parseInt(g.sparkColorEnd.replace('#', ''), 16);
     for (let i = 0; i < n; i++) {
       this.embers.spawn({
         x: x + (Math.random() - 0.5) * fontSize * 0.4,
@@ -233,10 +254,10 @@ export class PixelFire {
         vy: -g.sparkRise * (0.65 + Math.random() * 0.7),
         life: g.sparkLife * (0.7 + Math.random() * 0.6),
         size: c * g.sparkSize * (Math.random() < 0.3 ? 1.33 : 1),
-        color: this.color(0.85),
-        colorEnd: this.color(0.3),
+        color: col,
+        colorEnd: colEnd,
         gravity: g.sparkGravity,
-        flicker: 0.12,
+        flicker: g.sparkFlicker,
         snap: c,
       });
     }
@@ -249,21 +270,44 @@ export class PixelFire {
     const m = atlas.mask(ch, fontSize, c);
     const gx0 = Math.round((cx - (m.w * c) / 2) / c);
     const gy0 = Math.round((cy - (m.h * c) / 2) / c);
+    const p = flameProfile(this.tierShown);
+    // spread: the burning source grows around each letter, fading with distance (a fuller base)
+    const R = Math.max(0, p.spread);
+    const r = Math.ceil(R);
+    let minI = m.w, maxI = -1, maxJ = -1;
     for (let j = 0; j < m.h; j++) {
-      const gy = gy0 + j;
-      if (gy < 0 || gy >= this.H - 1) continue;
       for (let i = 0; i < m.w; i++) {
         const v = m.data[j * m.w + i];
         if (v < 0.18) continue;
-        const gx = gx0 + i;
-        if (gx < 0 || gx >= this.W) continue;
-        const idx = gy * this.W + gx;
+        if (i < minI) minI = i;
+        if (i > maxI) maxI = i;
+        if (j > maxJ) maxJ = j;
         const s = Math.min(1, v * 1.15) * heat;
-        if (s > this.seed[idx]) {
-          if (this.seed[idx] === 0) this.seeded.push(idx);
-          this.seed[idx] = s;
+        this.seedCell(gx0 + i, gy0 + j, s);
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const d = Math.max(Math.abs(dx), Math.abs(dy));
+            if (d === 0 || d > R) continue;
+            this.seedCell(gx0 + i + dx, gy0 + j + dy, s * (1 - d / (R + 1)));
+          }
         }
       }
+    }
+    // base: a second, solid bed of fire along the bottom of the letter
+    if (p.base > 0 && maxI >= 0) {
+      const rows = Math.max(1, Math.round(p.baseRows));
+      for (let j = maxJ - rows + 1; j <= maxJ; j++) {
+        for (let i = minI - r; i <= maxI + r; i++) this.seedCell(gx0 + i, gy0 + j, p.base * heat);
+      }
+    }
+  }
+
+  private seedCell(gx: number, gy: number, s: number) {
+    if (gx < 0 || gx >= this.W || gy < 0 || gy >= this.H - 1) return;
+    const idx = gy * this.W + gx;
+    if (s > this.seed[idx]) {
+      if (this.seed[idx] === 0) this.seeded.push(idx);
+      this.seed[idx] = s;
     }
   }
 
@@ -309,6 +353,7 @@ export class PixelFire {
     const p = flameProfile(this.tierShown);
     const cool = f.coolMin + (p.cool - f.coolMin) * k;
     const drift = p.drift;
+    const fill = Math.max(0, Math.min(1, p.fill));
 
     // region to process: last active region grown by one in every direction, plus seeds
     let x0 = this.minX - 1, x1 = this.maxX + 1, y0 = this.minY - 1, y1 = this.maxY;
@@ -334,7 +379,16 @@ export class PixelFire {
           let sx = x;
           if (r < drift * 0.5) sx = x > 0 ? x - 1 : x;
           else if (r > 1 - drift * 0.5) sx = x < W - 1 ? x + 1 : x;
-          let v = heat[below + sx] - this.rand() * cool;
+          let v = heat[below + sx];
+          // fill: blend with the neighbours below, so the flame is solid instead of speckled
+          if (fill > 0) {
+            const l = heat[below + (x > 0 ? x - 1 : x)];
+            const rr = heat[below + (x < W - 1 ? x + 1 : x)];
+            const up = y + 2 < H ? heat[below + W + x] : 0;
+            const avg = (l + heat[below + x] + rr + up) * 0.25;
+            if (avg > v) v += (avg - v) * fill; // gaps fill in from their neighbours; peaks stay
+          }
+          v -= this.rand() * cool;
           const s = this.seed[row + x];
           if (s > 0 && this.rand() > p.flicker) {
             const sv = s * (0.82 + 0.18 * this.rand());

@@ -171,7 +171,10 @@ export class FireLabScene implements Scene {
           this.pool.get(g.ch, g.x, g.y, size, stage === 0 ? mixColor(emberCol, light, level * 0.3) : mixColor(white, light, level), 1);
         }
         // ember sparks, as just before the fire lights
-        if (stage === 0 && Math.random() < T.fireEmber.sparkRate * (dtMs / 1000)) {
+        // (the lab shows both the just-before-lighting sparks and the while-burning ones)
+        const sparks = stage === 0 ? (T.fireEmber.sparkRate + T.fireEmber.sparkBurnRate) * (dtMs / 1000) : 0;
+        for (let n = sparks; n > 0; n--) {
+          if (Math.random() >= n) continue;
           const g = glyphs[Math.floor(Math.random() * glyphs.length)];
           this.fires[0].spark(g.x, g.y, size);
         }

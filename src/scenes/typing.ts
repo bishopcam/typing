@@ -403,6 +403,9 @@ export class TypingScene implements Scene {
     // building toward fire (glowing, not yet burning): sparse sparks pop off your letters
     const pre = heat > 0.5 && heat < 1 ? (heat - 0.5) * 2 : 0;
     if (pre > 0 && Math.random() < T.fireEmber.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
+    // and, if tuned, while the letters burn at the ember stage (fading out as it climbs to flame)
+    const emberBurn = heat >= 1 ? clamp(1 - stage, 0, 1) : 0;
+    for (let n = T.fireEmber.sparkBurnRate * emberBurn * (dtMs / 1000); n > 0; n--) if (Math.random() < n) this.spark();
     // sound: the roar follows the fire; a soft fizzle if it dies because you fell back (not a typo)
     this.game.synth.fireRoar(this.fireLevel, fire.tierShown);
     if (this.fireLevel > 0) this.game.synth.crackle(this.fireLevel, dtMs / 1000);

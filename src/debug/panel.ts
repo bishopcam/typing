@@ -31,12 +31,20 @@ const RANGES: Record<string, { min: number; max: number; step?: number }> = {
 const STAGE_RANGES: Record<string, { min: number; max: number; step?: number }> = {
   cool: { min: 0, max: 0.4, step: 0.005 },
   core: { min: 0, max: 1, step: 0.01 },
-  embers: { min: 0, max: 150, step: 1 },
+  embers: { min: 0, max: 400, step: 1 },
   drift: { min: 0, max: 1, step: 0.01 },
   speed: { min: 0.25, max: 4, step: 0.05 },
   flicker: { min: 0, max: 0.6, step: 0.01 },
   blur: { min: 0, max: 30, step: 0.5 },
   alpha: { min: 0, max: 1, step: 0.01 },
+  fill: { min: 0, max: 1, step: 0.01 },
+  spread: { min: 0, max: 4, step: 0.1 },
+  base: { min: 0, max: 1, step: 0.01 },
+  baseRows: { min: 1, max: 8, step: 1 },
+  contrast: { min: 0.3, max: 3, step: 0.05 },
+  sparkBurnRate: { min: 0, max: 80, step: 0.5 },
+  sparkCount: { min: 0, max: 6, step: 0.05 },
+  sparkFlicker: { min: 0, max: 0.6, step: 0.01 },
   tintMix: { min: 0, max: 1, step: 0.01 },
   sparkRate: { min: 0, max: 60, step: 0.5 },
   sparkLife: { min: 0.05, max: 2, step: 0.01 },
@@ -203,8 +211,11 @@ export function createPanel(game: Game) {
   for (const key of Object.keys(T.lab)) track(lab.addBinding(T.lab, key as keyof typeof T.lab, RANGES[`lab.${key}`] ?? {}), 'lab', key);
   FLAME_STAGES.forEach((sec, i) => {
     const stage = lab.addFolder({ title: `${i + 1} · ${FLAME_NAMES[i]}`, expanded: i === 1 });
-    const obj = T[sec] as Record<string, number>;
-    for (const key of Object.keys(obj)) track(stage.addBinding(obj, key, STAGE_RANGES[key] ?? {}), sec, key);
+    const obj = T[sec] as unknown as Record<string, number | string>;
+    for (const key of Object.keys(obj)) {
+      const isColor = typeof obj[key] === 'string' && /^#[0-9a-f]{6}$/i.test(obj[key] as string);
+      track(stage.addBinding(obj, key, isColor ? { view: 'color' } : (STAGE_RANGES[key] ?? {})), sec, key);
+    }
   });
 
   for (const section of Object.keys(T) as (keyof typeof T)[]) {

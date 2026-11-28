@@ -270,8 +270,18 @@ const defaults = {
     flicker: 0.12, // chance a letter's block blinks out each step
     blur: 10, // soft glow over the flame tops
     alpha: 0.55, // the chunky block layer
-    // ember only: the letter colour once the meter passes the glow mark, and the sparks that pop off
-    // the newest letters before the fire lights (more often the closer it is to the fire mark)
+    fill: 0, // 0..1: blends each block with its neighbours: fills the black gaps, more solid flame
+    spread: 0, // cells: grows the burning source around each letter (a fuller, wider base)
+    base: 0, // 0..1: a second, solid bed of fire along the bottom of each letter
+    baseRows: 2, // how tall that bed is (cells)
+    colEdge: '#370502', // palette, coolest to hottest: the flame edges and tips...
+    colLow: '#760c06',
+    colMid: '#aa1608',
+    colHot: '#d82b0e',
+    colCore: '#fa5018', // ...to the core (hottest blocks, right at the letters)
+    contrast: 1, // above 1: more of the flame in the edge colours (darker edges); below 1: more core
+    // ember only: the letter colour at the ember stage, and the sparks that pop off the newest letters
+    // just before the fire lights (more often the closer it is) and, optionally, while ember burns
     tint: '#fd8348',
     tintMix: 0.65, // how far letters shift toward the tint
     sparkRate: 10, // sparks per second just before the fire lights (∝ closeness²)
@@ -280,6 +290,11 @@ const defaults = {
     sparkSpread: 255, // sideways speed range (px/s)
     sparkGravity: 500,
     sparkSize: 0.5, // × fire.cell
+    sparkBurnRate: 0, // sparks per second while the letters burn at the ember stage (not just before)
+    sparkCount: 1.35, // sparks per pop (fractions: chance of one more)
+    sparkFlicker: 0.12, // chance a spark blinks each frame
+    sparkColor: '#e1310f',
+    sparkColorEnd: '#690a04', // colour it fades to
   },
   fireFlame: {
     cool: 0.215,
@@ -290,6 +305,16 @@ const defaults = {
     flicker: 0.12,
     blur: 4,
     alpha: 0.55,
+    fill: 0,
+    spread: 0,
+    base: 0,
+    baseRows: 2,
+    colEdge: '#670e04',
+    colLow: '#dc3b0c',
+    colMid: '#ff8d1c',
+    colHot: '#ffde69',
+    colCore: '#fffff0',
+    contrast: 1,
   },
   fireViolet: {
     cool: 0.09,
@@ -300,6 +325,16 @@ const defaults = {
     flicker: 0.12,
     blur: 2,
     alpha: 0.55,
+    fill: 0,
+    spread: 0,
+    base: 0,
+    baseRows: 2,
+    colEdge: '#460b3a',
+    colLow: '#9e2887',
+    colMid: '#d55fcf',
+    colHot: '#b9a0ff',
+    colCore: '#f5f8ff',
+    contrast: 1,
   },
   fireJet: {
     cool: 0.058,
@@ -310,6 +345,16 @@ const defaults = {
     flicker: 0.12,
     blur: 3,
     alpha: 0.55,
+    fill: 0,
+    spread: 0,
+    base: 0,
+    baseRows: 2,
+    colEdge: '#0e1757',
+    colLow: '#1e50bc',
+    colMid: '#2fa2e7',
+    colHot: '#6ef0e1',
+    colCore: '#f5ffff',
+    contrast: 1,
   },
   lab: {
     labLevel: 1, // 1 = the stage exactly as it burns in a run; lower fades it toward a smoulder
