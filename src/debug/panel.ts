@@ -17,6 +17,7 @@ const RANGES: Record<string, { min: number; max: number; step?: number }> = {
   'fire.cell': { min: 2, max: 12, step: 1 },
   'lab.labLevel': { min: 0, max: 1, step: 0.01 },
   'lab.labTier': { min: 0, max: 3, step: 0.01 },
+  'lab.labGlow': { min: 0, max: 1, step: 0.01 },
   'meter.markGrowth': { min: 1, max: 3, step: 0.05 },
   'particles.density': { min: 0, max: 3, step: 0.05 },
   'particles.max': { min: 100, max: 50000, step: 100 },
@@ -37,6 +38,16 @@ const STAGE_RANGES: Record<string, { min: number; max: number; step?: number }> 
   flicker: { min: 0, max: 0.6, step: 0.01 },
   blur: { min: 0, max: 30, step: 0.5 },
   alpha: { min: 0, max: 1, step: 0.01 },
+};
+
+const GLOW_RANGES: Record<string, { min: number; max: number; step?: number }> = {
+  mix: { min: 0, max: 1, step: 0.01 },
+  sparkRate: { min: 0, max: 60, step: 0.5 },
+  sparkLife: { min: 0.05, max: 2, step: 0.01 },
+  sparkRise: { min: 0, max: 600, step: 5 },
+  sparkSpread: { min: 0, max: 400, step: 5 },
+  sparkGravity: { min: 0, max: 2000, step: 10 },
+  sparkSize: { min: 0.5, max: 4, step: 0.1 },
 };
 
 /** Live tuning panel bound to the T object. Toggle with the backtick key. */
@@ -194,6 +205,8 @@ export function createPanel(game: Game) {
     if (game.currentName === 'firelab' && scene.douse) scene.douse();
   });
   for (const key of Object.keys(T.lab)) track(lab.addBinding(T.lab, key as keyof typeof T.lab, RANGES[`lab.${key}`] ?? {}), 'lab', key);
+  const glow = lab.addFolder({ title: '0 · glowing / sparks', expanded: false });
+  for (const key of Object.keys(T.glow)) track(glow.addBinding(T.glow, key as keyof typeof T.glow, GLOW_RANGES[key] ?? {}), 'glow', key);
   FLAME_STAGES.forEach((sec, i) => {
     const stage = lab.addFolder({ title: `${i + 1} · ${FLAME_NAMES[i]}`, expanded: i === 1 });
     const obj = T[sec] as Record<string, number>;
@@ -201,7 +214,7 @@ export function createPanel(game: Game) {
   });
 
   for (const section of Object.keys(T) as (keyof typeof T)[]) {
-    if (section === 'lab' || (FLAME_STAGES as readonly string[]).includes(section)) continue;
+    if (section === 'lab' || section === 'glow' || (FLAME_STAGES as readonly string[]).includes(section)) continue;
     const folder = pane.addFolder({ title: section, expanded: section === 'debug' });
     const obj = T[section] as Record<string, unknown>;
     for (const key of Object.keys(obj)) {

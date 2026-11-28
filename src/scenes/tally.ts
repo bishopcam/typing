@@ -329,7 +329,7 @@ export class TallyScene implements Scene {
     this.chips.snapTo(0);
     this.mult.snapTo(1);
     this.triggers.set(missed ? label : '', 13, missed ? red : 0xffffff, 0.5);
-    const tierCol = [0, hex(T.fire.glowTint), 0xff9a3c, 0xd77cff, 0x6fd8ff];
+    const tierCol = [0, hex(T.glow.tint), 0xff9a3c, 0xd77cff, 0x6fd8ff];
     let chips = 0;
     w.letters.forEach((l, li) => {
       chips += l.chips;
@@ -538,7 +538,7 @@ export class TallyScene implements Scene {
       const jx = cracking ? (Math.random() - 0.5) * 6 : 0;
       const jy = cracking ? (Math.random() - 0.5) * 6 : 0;
       let col = this.letterColor(b.ref as WordScore, b.li, b.heat, b.correct);
-      if (b.glow) col = mixColor(col, hex(T.fire.glowTint), 0.55);
+      if (b.glow) col = mixColor(col, hex(T.glow.tint), T.glow.mix);
       if (b.lit) {
         // letters that burned during the run are still lightly on fire in flight
         col = mixColor(col, hex(T.fire.letterTint), 0.5);

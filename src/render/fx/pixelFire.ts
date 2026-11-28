@@ -55,25 +55,18 @@ function buildLut(stops: Stops): Uint8Array {
   return lut;
 }
 const TIER_LUTS = TIERS.map(buildLut);
-/** The live palette, blended for the current tier. */
-const LUT = new Uint8Array(TIER_LUTS[1]);
-let lutTier = 1;
-
-function setLutTier(tier: number) {
-  const t = Math.max(0, Math.min(TIER_LUTS.length - 1, tier));
-  if (Math.abs(t - lutTier) < 0.015) return;
-  lutTier = t;
-  const a = TIER_LUTS[Math.floor(t)];
-  const b = TIER_LUTS[Math.min(TIER_LUTS.length - 1, Math.floor(t) + 1)];
-  const k = t - Math.floor(t);
-  for (let i = 0; i < LUT.length; i++) LUT[i] = a[i] + (b[i] - a[i]) * k;
+function lutColor(lut: Uint8Array, heat: number): number {
+  const i = Math.max(0, Math.min(255, Math.round(heat * 255))) * 4;
+  const a = lut[i + 3] / 255 || 1;
+  return (Math.round(lut[i] / a) << 16) | (Math.round(lut[i + 1] / a) << 8) | Math.round(lut[i + 2] / a);
 }
+
+/** The game's fire palette (the main fire's, which follows the current tier). */
+let sharedLut: Uint8Array = new Uint8Array(TIER_LUTS[1]);
 
 /** A color from the live fire palette (so embers and sparks match the current tier). */
 export function fireColor(heat: number): number {
-  const i = Math.max(0, Math.min(255, Math.round(heat * 255))) * 4;
-  const a = LUT[i + 3] / 255 || 1;
-  return (Math.round(LUT[i] / a) << 16) | (Math.round(LUT[i + 1] / a) << 8) | Math.round(LUT[i + 2] / a);
+  return lutColor(sharedLut, heat);
 }
 
 /**
@@ -114,7 +107,18 @@ export class PixelFire {
   /** Smoothed tier actually shown. */
   tierShown = 1;
 
-  constructor() {
+  /** This fire's palette, blended for its tier. */
+  private readonly lut = new Uint8Array(TIER_LUTS[1]);
+  private lutTier = 1;
+
+  /**
+   * `fixedStage`: pin this fire to one flame stage (its palette and settings), ignoring `tier`. The fire
+   * lab runs one fixed fire per stage so each stage's layer-wide settings (speed, blur, alpha) show at once.
+   * Without it, this is the game's fire and its palette is the one `fireColor` reads.
+   */
+  constructor(readonly fixedStage?: number) {
+    if (fixedStage === undefined) sharedLut = this.lut;
+    else this.tierShown = this.tier = fixedStage;
     this.blurLayer.filters = [this.blurFilter];
     this.blurLayer.blendMode = 'add';
     this.root.addChild(this.blurLayer, this.embers.root);
@@ -200,6 +204,43 @@ export class PixelFire {
     this.upload();
   }
 
+  private setLut(tier: number) {
+    const t = Math.max(0, Math.min(TIER_LUTS.length - 1, tier));
+    if (Math.abs(t - this.lutTier) < 0.015) return;
+    this.lutTier = t;
+    const a = TIER_LUTS[Math.floor(t)];
+    const b = TIER_LUTS[Math.min(TIER_LUTS.length - 1, Math.floor(t) + 1)];
+    const k = t - Math.floor(t);
+    for (let i = 0; i < this.lut.length; i++) this.lut[i] = a[i] + (b[i] - a[i]) * k;
+  }
+
+  /** A color from this fire's palette. */
+  color(heat: number): number {
+    return lutColor(this.lut, heat);
+  }
+
+  /** A spark popping off a glowing letter at (x, y), just before it catches (tuned in T.glow). */
+  spark(x: number, y: number, fontSize: number) {
+    const g = T.glow;
+    const c = T.fire.cell;
+    const n = 1 + (Math.random() < 0.35 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      this.embers.spawn({
+        x: x + (Math.random() - 0.5) * fontSize * 0.4,
+        y: y - fontSize * 0.35,
+        vx: (Math.random() - 0.5) * g.sparkSpread,
+        vy: -g.sparkRise * (0.65 + Math.random() * 0.7),
+        life: g.sparkLife * (0.7 + Math.random() * 0.6),
+        size: c * g.sparkSize * (Math.random() < 0.3 ? 1.33 : 1),
+        color: this.color(0.85),
+        colorEnd: this.color(0.3),
+        gravity: g.sparkGravity,
+        flicker: 0.12,
+        snap: c,
+      });
+    }
+  }
+
   /** Seed glyph-shaped heat centered at (cx, cy). Call every frame while it should burn. */
   seedGlyph(atlas: GlyphAtlas, ch: string, cx: number, cy: number, fontSize: number, heat: number) {
     if (heat <= 0.01 || this.W === 0) return;
@@ -236,8 +277,9 @@ export class PixelFire {
       return;
     }
     // the palette (and the stage's settings) ease toward the requested tier
-    this.tierShown += (this.tier - this.tierShown) * Math.min(1, dtMs / 250);
-    setLutTier(this.tierShown);
+    if (this.fixedStage !== undefined) this.tierShown = this.fixedStage;
+    else this.tierShown += (this.tier - this.tierShown) * Math.min(1, dtMs / 250);
+    this.setLut(this.tierShown);
     const stepMs = 1000 / Math.max(10, T.fire.stepHz * flameProfile(this.tierShown).speed);
     this.acc = Math.min(this.acc + dtMs, stepMs * 4);
     let stepped = false;
@@ -340,8 +382,8 @@ export class PixelFire {
         vy: -f.emberRise * (0.5 + this.rand()),
         life: f.emberLife * (0.5 + this.rand()),
         size: big ? c * 2 : c,
-        color: fireColor(0.75 + 0.2 * this.rand()),
-        colorEnd: fireColor(0.2),
+        color: this.color(0.75 + 0.2 * this.rand()),
+        colorEnd: this.color(0.2),
         flicker: 0.18,
         snap: c,
       });
@@ -360,10 +402,10 @@ export class PixelFire {
           const i = y * W + x;
           const li = Math.min(255, (heat[i] * 255) | 0) * 4;
           const o = i * 4;
-          rgba[o] = LUT[li];
-          rgba[o + 1] = LUT[li + 1];
-          rgba[o + 2] = LUT[li + 2];
-          rgba[o + 3] = LUT[li + 3];
+          rgba[o] = this.lut[li];
+          rgba[o + 1] = this.lut[li + 1];
+          rgba[o + 2] = this.lut[li + 2];
+          rgba[o + 3] = this.lut[li + 3];
         }
       }
       this.source.update();

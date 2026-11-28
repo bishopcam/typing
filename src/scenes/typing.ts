@@ -401,7 +401,7 @@ export class TypingScene implements Scene {
     }
     // building toward fire (glowing, not yet burning): sparse sparks pop off your letters
     const pre = heat > 1 && heat < 2 ? heat - 1 : 0;
-    if (pre > 0 && Math.random() < f.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
+    if (pre > 0 && Math.random() < T.glow.sparkRate * pre * pre * (dtMs / 1000)) this.spark();
     // sound: the roar follows the fire; a soft fizzle if it dies because you fell back (not a typo)
     this.game.synth.fireRoar(this.fireLevel, fire.tierShown);
     if (this.fireLevel > 0) this.game.synth.crackle(this.fireLevel, dtMs / 1000);
@@ -417,7 +417,7 @@ export class TypingScene implements Scene {
       if (Math.random() < f.dripRate * cold * (dtMs / 1000)) this.drip();
     }
 
-    const glow = hex(f.glowTint);
+    const glow = hex(T.glow.tint);
     const light = hex(f.letterTint);
     const core = flameProfile(stage).core;
     const now = performance.now();
@@ -431,7 +431,7 @@ export class TypingScene implements Scene {
       const age = now - (w.charT[g.ci] ?? now);
       const fresh = 1 - smoothstep(holdMs * 0.4, holdMs, age); // burning fades as the letter ages
       if (tier === 1) {
-        g.color = mixColor(g.color, glow, 0.55);
+        g.color = mixColor(g.color, glow, T.glow.mix);
         continue;
       }
       const b = ((tier - 1) / 3) * fresh;
@@ -489,24 +489,7 @@ export class TypingScene implements Scene {
     const pool = this.view.glyphs.filter((g) => g.typed && !g.wrong && this.eng.wi - g.wi <= 1 && g.alpha > 0.3);
     if (!pool.length) return;
     const g = pool[Math.floor(Math.random() * pool.length)];
-    const f = this.view.fontSize;
-    const c = T.fire.cell;
-    const n = 1 + (Math.random() < 0.35 ? 1 : 0);
-    for (let i = 0; i < n; i++) {
-      this.game.fire.embers.spawn({
-        x: g.x + (Math.random() - 0.5) * f * 0.4,
-        y: g.y - f * 0.35,
-        vx: (Math.random() - 0.5) * 140,
-        vy: -(140 + Math.random() * 160),
-        life: 0.35 + Math.random() * 0.3,
-        size: c * (Math.random() < 0.3 ? 2 : 1.5),
-        color: fireColor(0.85),
-        colorEnd: fireColor(0.3),
-        gravity: 500,
-        flicker: 0.12,
-        snap: c,
-      });
-    }
+    this.game.fire.spark(g.x, g.y, this.view.fontSize);
   }
 
   private finishRun(now: number) {
